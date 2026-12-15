@@ -24,7 +24,7 @@ import {
   userWaiting,
   viaApi
 } from "../data/api.ts"
-import { defaultRating, splitId, toRole } from "../data/derive.ts"
+import { API_ROLE, defaultRating, splitId, toRole } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
 import {
   exportText,
@@ -415,15 +415,6 @@ const championItems = (champions: ReadonlyArray<ApiChampionRef>, chosen: boolean
     : items
 }
 
-/** The role filter of the table, as the API takes it. */
-const ROLE_PARAM: Readonly<Record<string, string>> = {
-  TOP: "TOP",
-  JUNGLE: "JUNGLE",
-  MID: "MIDDLE",
-  BOT: "BOTTOM",
-  SUPPORT: "UTILITY"
-}
-
 /** The sidebar entries of the pages of a section. */
 const pageItems = (section: "main" | "library", route: AppRoute): ReadonlyArray<SidebarItem> =>
   PAGES.filter((p) => p.section === section).map((p) => ({
@@ -617,7 +608,7 @@ const AppBase = Html.component({
   },
   subscriptions: ({ model }) => {
     const search = model.scoutingSearch as Search
-    const role = ROLE_PARAM[(search.role ?? "").toUpperCase()] ?? ""
+    const role = (API_ROLE as Readonly<Record<string, string>>)[(search.role ?? "").toUpperCase()] ?? ""
     return [
       Router.subscription(AppRoute, model.route, (route) => Msg.ChangedRoute({ route })),
       HtmlSubscription.onDocument(

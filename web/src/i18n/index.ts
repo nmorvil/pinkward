@@ -29,6 +29,8 @@ const folderOf = (path: string) => path.split("/")[2]!
 const registry = Object.entries(languageFiles).map(([path, m]) => ({ folder: folderOf(path), language: m.default }))
 const areaFiles = import.meta.glob<Record<string, Record<string, string>>>("./lang/*/{kit,maps}.ts")
 
+// The language is chosen once, before the first screen is drawn (`boot.ts`), and `t()` is called from pure view
+// functions: a module global is the simplest correct place for it.
 let current: Language = en
 let currentFolder = "en"
 

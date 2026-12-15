@@ -25,7 +25,11 @@ pinkward.toml           configuration (regions, players, pace, SQL params)
 data/                   (volume, ignored by git)
   riot/<table>/date=YYYY-MM-DD/lot-<timestamp>.parquet
   pinkward.duckdb       collection state and computed tables
-web/                    Effect UI front end
+web/                    Effect UI front end (see docs/effect-ui.md)
+  src/main.ts           mounts the app with the router, the API layer (server or ?mock=1) and the storage
+  src/screens/          the shell (App.ts), the routes, one component per screen
+  src/data/             the API's Schemas, its requests and their cache, the watchlist
+  src/ui/               the component library (docs/ui.md)
 ```
 
 ## Collection (`collect`)

@@ -6,15 +6,13 @@
 //     label: () => "Metrics",
 //     icon: "columns",
 //     section: "library",
-//     load: async () => {
-//       const { MetricsPage } = await import("../examples/metricsPage.ts")
-//       return (h) => MetricsPage(h, { key: "metrics" })
-//     }
+//     load: async () => (await import("../examples/metricsPage.ts")).MetricsPage
 //   }
 //
 // A page is a self-contained Effect UI component (https://ui.effect.website): its model, its messages, an `update`
 // for each message, a `view`, and its loads as Commands provided by a Layer. It reads the API through
-// `data/api.ts` and draws with the library of `ui/` (see docs/ui.md). Its texts go through `t()` like every screen.
+// `data/api.ts` (the answers are already validated; a failure is a tagged `ApiError`) and draws with the library of
+// `ui/` (see docs/ui.md). Its texts go through `t()` like every screen.
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"

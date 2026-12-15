@@ -516,11 +516,11 @@ const ScoutingView = (h: Html.H<Msg>, o: {
 export const PAGE_SIZE = 50
 
 /** The value of a filter, "" when off. */
-export const filterValue = (filters: ReadonlyArray<string>, name: string) =>
+const filterValue = (filters: ReadonlyArray<string>, name: string) =>
   filters.find((x) => x.startsWith(`${name}=`))?.slice(name.length + 1) ?? ""
 
 /** The role filter as the API takes it. */
-export const roleFilter = (filters: ReadonlyArray<string>) => {
+const roleFilter = (filters: ReadonlyArray<string>) => {
   const role = filterValue(filters, "role")
   return role === "" ? "" : (API_ROLE[role as keyof typeof API_ROLE] ?? "")
 }
