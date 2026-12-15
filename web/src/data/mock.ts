@@ -2,6 +2,9 @@
 // MOCK: the snapshot has one period. The period changes nothing; a champion filter scales the games and moves the
 // percentiles by a stable amount, so the screens can be seen reacting. Ratings are computed like `src/ratings.rs`
 // does, from the weights of `mock/ratings.json` (the shape of `GET /api/ratings`) and the snapshot's percentiles.
+import { Effect, Layer } from "effect"
+import { Api } from "./api.ts"
+import { HttpError } from "./errors.ts"
 import type {
   ApiChampionMetrics,
   ApiMetric,
@@ -12,13 +15,13 @@ import type {
   ApiRating,
   ApiRatingInfo,
   PlayersPage
-} from "./api.ts"
+} from "./schema.ts"
 
 const files = import.meta.glob<unknown>("../mock/**/*.json", { import: "default" })
 
 const read = async <T>(file: string): Promise<T> => {
   const load = files[`../mock/${file}.json`]
-  if (load === undefined) throw new Error(`404 ${file}`)
+  if (load === undefined) throw new HttpError({ url: file, status: 404 })
   return (await load()) as T
 }
 
@@ -254,7 +257,7 @@ export const mockFetch = async (path: string): Promise<unknown> => {
   if (parts[0] === "ratings") return read("ratings")
   if (parts[0] === "champion-list") return read("champion-list")
   if (parts[0] === "champions") return championsPlayed(q)
-  if (parts[0] !== "players") throw new Error(`404 ${path}`)
+  if (parts[0] !== "players") throw new HttpError({ url: path, status: 404 })
   if (parts.length === 1) return playersPage(q)
   const puuid = decodeURIComponent(parts[1]!)
   if (parts[2] === "rank-history") {
@@ -263,3 +266,22 @@ export const mockFetch = async (path: string): Promise<unknown> => {
   }
   return parts[2] === undefined ? detail(puuid, q) : read(`${parts[2]}/${puuid}`)
 }
+
+/** Every answer carries this ETag: the snapshot never changes, so a kept answer is the answer (a 304). */
+const ETAG = "mock"
+
+const answer = (url: string, read: () => Promise<unknown>) =>
+  Effect.tryPromise({
+    try: read,
+    catch: (e) =>
+      e instanceof HttpError ? new HttpError({ url, status: e.status }) : new HttpError({ url, status: 500 })
+  })
+
+/** The API answered from the snapshot (`?mock=1`): the kit, offline development, the end-to-end tests. */
+export const ApiMock = Layer.succeed(Api, {
+  get: (url, etag) =>
+    etag === ETAG
+      ? Effect.succeed(undefined)
+      : Effect.map(answer(url, () => mockFetch(url)), (body) => ({ etag: ETAG, body })),
+  championSummary: answer("/api/champion-list", () => read("champion-list"))
+})

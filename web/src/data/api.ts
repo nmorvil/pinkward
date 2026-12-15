@@ -1,44 +1,29 @@
-// The API as the screens see it. The types follow the API described in `docs/ARCHITECTURE.md`.
-// Responses come from the real API (`src/serve.rs`). `?mock=1` in the address answers from the snapshot in
-// `src/mock/` through `./mock.ts` instead (kit, offline development). Every answer goes through one cache
-// (stale-while-revalidate, see "Transport"): the screens never fetch on their own.
-import { Effect, Stream } from "effect"
+// The API as the screens see it: the requests (`players`, `player`, ...), one cache for every screen, and the `Api`
+// service that answers them. The answers are decoded with the Schemas of `schema.ts`; a failure is an `ApiError`
+// (`errors.ts`). `ApiLive` asks the server (`src/serve.rs`); `ApiMock` (`mock.ts`) answers from the snapshot in
+// `src/mock/`. The layer is chosen at start-up (`main.ts`: `?mock=1`).
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Stream } from "effect"
 import { locale } from "../i18n/index.ts"
-import { type ApiCategory, setCategories } from "./categories.ts"
+import { Aborted, type ApiError, DecodeError, HttpError, NetworkError } from "./errors.ts"
+import {
+  ApiCategory,
+  ApiChampion,
+  ApiChampionPlayed,
+  ApiDuo,
+  ApiMetric,
+  ApiPlayerDetail,
+  ApiRankPoint,
+  ApiRatingInfo,
+  ChampionSummary,
+  type Localized,
+  PlayersPage
+} from "./schema.ts"
+
+export * from "./schema.ts"
 
 /** The period, in days, that every route takes. The longest one covers all the collected history. */
 export const PERIODS = ["7", "14", "30"] as const
 export type Period = (typeof PERIODS)[number]
-
-export interface ApiPlayer {
-  readonly puuid: string
-  /** "Name#TAG". */
-  readonly riot_id: string
-  /** TOP, JUNGLE, MIDDLE, BOTTOM or UTILITY. */
-  readonly main_role: string | null
-  readonly tier: string | null
-  /** I to IV. */
-  readonly rank: string | null
-  readonly league_points: number | null
-  readonly games: number
-  /** 0 to 1. */
-  readonly winrate: number
-  /** A player of `[collect] players`. */
-  readonly tracked: boolean
-  /** The percentile (0 to 100) of each metric with enough games, in the main role over the period. */
-  readonly percentiles: Readonly<Record<string, number>>
-  /** The score (0 to 100) of each rating in the main role, all champions. Absent on servers without ratings. */
-  readonly ratings?: Readonly<Record<string, number>>
-  /** With the `champion` filter: the rating on that champion, the games on it and the role it was played most in. */
-  readonly champion_rating?: number
-  readonly champion_games?: number
-  readonly champion_role?: string
-}
-
-export interface PlayersPage {
-  readonly total: number
-  readonly players: ReadonlyArray<ApiPlayer>
-}
 
 export interface PlayersQuery {
   readonly period: string
@@ -62,138 +47,6 @@ export interface PlayersQuery {
   readonly ids?: string
 }
 
-/** The texts a catalog entry has in another language. */
-export interface Localized {
-  readonly label?: string
-  readonly short?: string
-  readonly description?: string
-}
-
-export interface ApiMetric {
-  readonly metric: string
-  readonly label: string
-  /** The abbreviation for tight places ("GD@15"); `label` when absent. */
-  readonly short?: string
-  readonly description: string
-  /** The texts in the other languages (`-- label.fr:` headers), by language tag; `label` and co. are the default. */
-  readonly i18n?: Readonly<Record<string, Localized>>
-  readonly unit: string
-  readonly category: string
-  readonly grain: "match" | "player"
-  /** `none`: no good side (its percentile is a position, not a grade). */
-  readonly direction: "higher" | "lower" | "none"
-  /** One of the flagship metrics: the "Overview" columns and the overview pizza. */
-  readonly featured: boolean
-}
-
-/** A metric of a player, in one role. The label, unit and category are in the catalog. */
-export interface ApiMetricStat {
-  readonly metric: string
-  readonly role: string
-  readonly games: number
-  readonly avg_value: number
-  /** Null for profile metrics (one value per player, no per-game spread). */
-  readonly stddev: number | null
-  /** 0 to 100, the direction of the metric is already applied (`none`: the plain position). */
-  readonly percentile: number | null
-  readonly reference_players: number
-  /** The window the figures come from: the longest period for profile metrics, whatever was asked. */
-  readonly period_days?: number
-}
-
-/** A rating of a player (`GET /api/players/{puuid}`): `champion` null is all champions together. */
-export interface ApiRating {
-  readonly rating: string
-  readonly champion: string | null
-  readonly games: number
-  /** 0 to 100. */
-  readonly score: number
-  /** The share of the rating's weight that had data. */
-  readonly coverage: number
-}
-
-/** `GET /api/ratings`. */
-export interface ApiRatingInfo {
-  readonly rating: string
-  readonly label: string
-  readonly description: string
-  readonly i18n?: Readonly<Record<string, Localized>>
-  /** The weights of the rating's metrics: `common`, and a complete table for each role that has its own. */
-  readonly weights: {
-    readonly common: Readonly<Record<string, number>>
-    readonly roles: Readonly<Record<string, Readonly<Record<string, number>>>>
-  }
-}
-
-/** A champion of the picker: `alias` is what the API's `champion` parameter takes. */
-export interface ApiChampionRef {
-  readonly id: number
-  readonly name: string
-  readonly alias: string
-  /** The games on it in the period and role the picker was asked for. */
-  readonly games?: number
-}
-
-/** `GET /api/champions`: a champion played in the period (and role). */
-export interface ApiChampionPlayed {
-  readonly champion_id: number
-  /** Riot's name ("MonkeyKing"): what the `champion` filter takes. */
-  readonly champion_name: string
-  readonly games: number
-}
-
-/** One champion of `champion_metrics`: the percentile of the flagship match metrics on that champion. */
-export interface ApiChampionMetrics {
-  readonly champion: string
-  readonly games: number
-  readonly metrics: Readonly<Record<string, number>>
-}
-
-export interface ApiGame {
-  readonly match_id: string
-  /** "2026-12-13 17:32:49.146", UTC. */
-  readonly game_start: string
-  readonly champion_name: string
-  readonly champion_id: number
-  readonly role: string
-  readonly kills: number
-  readonly deaths: number
-  readonly assists: number
-  readonly win: boolean
-  /** LP won or lost, when the rank history tells it for sure; absent otherwise. */
-  readonly lp_delta?: number | null
-}
-
-export interface ApiPlayerDetail {
-  readonly puuid: string
-  readonly riot_id: string
-  readonly main_role: string | null
-  readonly tier: string | null
-  readonly rank: string | null
-  readonly league_points: number | null
-  readonly games: number
-  /** 0 to 1. The API sends null with no game in the period; `player()` turns it into 0. */
-  readonly winrate: number
-  /** The period, the role and the champion the sheet answers for. */
-  readonly period_days?: number
-  readonly role?: string | null
-  readonly champion?: string | null
-  /** The roles the player has games in. */
-  readonly roles: ReadonlyArray<{ readonly role: string; readonly games: number }>
-  /** The champions of the filter. */
-  readonly champions: ReadonlyArray<{
-    readonly champion_name: string
-    readonly champion_id: number
-    readonly games: number
-  }>
-  readonly metrics: ReadonlyArray<ApiMetricStat>
-  /** Absent until the API computes ratings. */
-  readonly ratings?: ReadonlyArray<ApiRating>
-  /** Every champion of the role with enough games, most played first (empty with a champion filter). */
-  readonly champion_metrics?: ReadonlyArray<ApiChampionMetrics>
-  readonly recent_games: ReadonlyArray<ApiGame>
-}
-
 export interface PlayerQuery {
   readonly period: string
   /** "" for the main role. */
@@ -202,43 +55,59 @@ export interface PlayerQuery {
   readonly champion: string
 }
 
-export interface ApiChampion {
-  readonly champion_id: number
-  readonly champion_name: string
-  readonly games: number
-  readonly winrate: number
-  readonly kills: number
-  readonly deaths: number
-  readonly assists: number
-  readonly kda: number
+// ---- The service -------------------------------------------------------------------------------
+
+/** What a GET answers: the body and its `ETag`, or nothing when the server says the kept answer still holds (304). */
+export type Answer = { readonly etag: string | null; readonly body: unknown } | undefined
+
+export class Api extends Context.Service<Api, {
+  /** GET `url` (an `/api/...` path); with `etag`, nothing when it still matches. */
+  readonly get: (url: string, etag: string | null) => Effect.Effect<Answer, HttpError | NetworkError>
+  /** The champions' summary (Community Dragon's `champion-summary.json`, or the snapshot's). */
+  readonly championSummary: Effect.Effect<unknown, HttpError | NetworkError>
+}>()("pinkward/Api") {}
+
+/**
+ * A command handler that asks the API, for `Command.Service`'s `toLayer`: it runs with the `Api` the command's layer
+ * was built with (`main.ts` provides it to the whole application).
+ */
+export const viaApi = {
+  effect: <A, M, E>(f: (args: A) => Effect.Effect<M, E, Api>) =>
+    Effect.map(Effect.context<Api>(), (ctx) => (args: A) => Effect.provideContext(f(args), ctx)),
+  stream: <A, M, E>(f: (args: A) => Stream.Stream<M, E, Api>) =>
+    Effect.map(Effect.context<Api>(), (ctx) => (args: A) => Stream.provideContext(f(args), ctx))
 }
 
-export interface ApiDuo {
-  readonly puuid: string
-  readonly riot_id: string
-  readonly games: number
-  readonly winrate: number
-}
+const COMMUNITY_DRAGON = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1"
 
-export interface ApiRankPoint {
-  /** When the state started (first reading showing it): "2026-12-13 18:47:01.008", UTC. */
-  readonly collected_at: string
-  /** The last reading that showed it, UTC. */
-  readonly seen_until: string
-  readonly queue_type: string
-  readonly tier: string
-  readonly rank: string
-  readonly league_points: number
-  /** One continuous scale: 400 per tier and 100 per division up to Diamond, then LP above Master 0 (2800). */
-  readonly ladder: number
-  readonly wins: number
-  readonly losses: number
-}
+/** One `fetch`, cut when the fiber asking is interrupted. The browser's HTTP cache is bypassed: ours is below. */
+const httpGet = (url: string, etag: string | null): Effect.Effect<Answer, HttpError | NetworkError> =>
+  Effect.tryPromise({
+    try: (signal) =>
+      fetch(url, { signal, cache: "no-store", ...(etag === null ? {} : { headers: { "If-None-Match": etag } }) })
+        .then(async (r): Promise<Answer | number> => {
+          if (r.status === 304 && etag !== null) return undefined
+          if (!r.ok) return r.status
+          return { etag: r.headers.get("etag"), body: await r.json() }
+        }),
+    catch: (e) => new NetworkError({ url, reason: e instanceof Error ? e.message : String(e) })
+  }).pipe(
+    Effect.flatMap((a) => typeof a === "number" ? Effect.fail(new HttpError({ url, status: a })) : Effect.succeed(a))
+  )
 
-// ---- Transport: one cache for every screen ------------------------------------------------------
-// Each answer is kept by its address with its `ETag` (a few hundred, least recently used dropped). A screen gets the
-// kept answer at once and asks again behind it (`If-None-Match`): the server answers 304 without a query, and the
-// screen keeps the same object, so nothing is drawn again. The browser's HTTP cache is bypassed: this one is it.
+/** The server's API. */
+export const ApiLive = Layer.succeed(Api, {
+  get: httpGet,
+  championSummary: Effect.map(httpGet(`${COMMUNITY_DRAGON}/champion-summary.json`, null), (a) => a?.body)
+})
+
+// ---- One cache for every screen ----------------------------------------------------------------
+// Each answer is kept, decoded, by its address with its `ETag` (a few hundred, least recently used dropped). A screen
+// gets the kept answer at once and asks again behind it (`If-None-Match`): the server answers 304 without a query, and
+// the screen keeps the same object, so nothing is drawn again (`h.lazy` compares by identity).
+// The cache is module state, not part of the service: the screens' pure `update`s read it (`peek`) to show a kept
+// answer in the frame of the click, and no service can be reached from there. It only memoizes answers; every request
+// goes through `Api`.
 
 interface Entry {
   readonly etag: string | null
@@ -255,110 +124,99 @@ const remember = (path: string, e: Entry) => {
   return e
 }
 
-const realFetch = async (
-  path: string,
-  prev: Entry | undefined,
-  decode: (raw: unknown) => unknown,
-  signal: AbortSignal
-) => {
-  const r = await fetch(path, {
-    signal,
-    cache: "no-store",
-    ...(prev?.etag ? { headers: { "If-None-Match": prev.etag } } : {})
-  })
-  if (r.status === 304 && prev !== undefined) return remember(path, prev)
-  if (!r.ok) throw new Error(`${r.status} ${path}`)
-  return remember(path, { etag: r.headers.get("etag"), value: decode(await r.json()) })
-}
+type Decode = (raw: unknown) => Effect.Effect<unknown, DecodeError>
 
-// The snapshot never changes: a kept answer is the answer.
-const mockFetch = async (path: string, prev: Entry | undefined, decode: (raw: unknown) => unknown) =>
-  prev ?? remember(path, { etag: null, value: decode(await (await import("./mock.ts")).mockFetch(path)) })
-
-const useMock = new URLSearchParams(location.search).get("mock") === "1"
-
-/** The requests on the wire, shared by everyone who asks the same address; cut when nobody waits any more. */
-const inflight = new Map<string, { readonly promise: Promise<Entry>; readonly ctl: AbortController; users: number }>()
-
-const aborted = () => new DOMException("Aborted", "AbortError")
-
-const shared = (path: string, decode: (raw: unknown) => unknown, signal: AbortSignal | undefined): Promise<Entry> => {
-  if (signal?.aborted === true) return Promise.reject(aborted())
-  let f = inflight.get(path)
-  if (f === undefined) {
-    const ctl = new AbortController()
+const ask = (path: string, decode: Decode): Effect.Effect<Entry, ApiError, Api> =>
+  Effect.gen(function*() {
     const prev = entries.get(path)
-    const promise = useMock ? mockFetch(path, prev, decode) : realFetch(path, prev, decode, ctl.signal)
-    const flight = { promise, ctl, users: 0 }
-    const drop = () => {
-      if (inflight.get(path) === flight) inflight.delete(path)
-    }
-    promise.then(drop, drop)
-    inflight.set(path, f = flight)
-  }
-  const flight = f
-  // Without a signal the caller cannot give up: the request is never cut under it.
-  flight.users++
-  if (signal === undefined) return flight.promise
-  return new Promise<Entry>((resolve, reject) => {
-    let done = false
-    const leave = () => {
-      if (done) return false
-      done = true
-      signal.removeEventListener("abort", onAbort)
-      flight.users--
-      return true
-    }
-    const onAbort = () => {
-      if (!leave()) return
-      if (flight.users === 0) {
-        if (inflight.get(path) === flight) inflight.delete(path)
-        flight.ctl.abort()
-      }
-      reject(aborted())
-    }
-    signal.addEventListener("abort", onAbort)
-    flight.promise.then((e) => leave() && resolve(e), (e: unknown) => leave() && reject(e))
+    const answer = yield* (yield* Api).get(path, prev?.etag ?? null)
+    // A 304 only answers a request that sent the ETag of a kept answer.
+    if (answer === undefined) return remember(path, prev!)
+    return remember(path, { etag: answer.etag, value: yield* decode(answer.body) })
   })
-}
 
-/**
- * One request of the API. `cached` is the last answer seen, at once (undefined: never asked); `fetch` asks the
- * server, and gives back the very same object when the answer has not changed. Aborting `signal` cuts the request
- * when no one else waits for it.
- */
-export interface Resource<T> {
-  readonly key: string
-  readonly cached: () => T | undefined
-  readonly fetch: (signal?: AbortSignal) => Promise<T>
-  /** `fetch` as background work: it does not count as a request of the user, and does not cut the background. */
-  readonly warm: (signal: AbortSignal) => Promise<unknown>
+/** A request on the wire, shared by everyone who asks the same address; cut when nobody waits any more. */
+interface Flight {
+  readonly fiber: Fiber.Fiber<Entry, ApiError>
+  users: number
 }
+const inflight = new Map<string, Flight>()
 
 // What the user asked comes first: background work (`prefetchPlayer`) never runs while a request of the user is on
 // its way, and a new one cuts it.
 let userRequests = 0
-const background = new Set<AbortController>()
+const background = new Set<() => void>()
 
 /** A request of the user is on its way: background work waits. */
 export const userWaiting = () => userRequests > 0
 
-const resource = <T>(path: string, decode: (raw: unknown) => unknown = (x) => x): Resource<T> => ({
-  key: path,
-  cached: () => entries.get(path)?.value as T | undefined,
-  fetch: async (signal) => {
-    // Joined before the background is cut: a request both wanted goes on.
-    const answer = shared(path, decode, signal)
-    userRequests++
-    for (const c of background) c.abort()
-    try {
-      return (await answer).value as T
-    } finally {
-      userRequests--
-    }
-  },
-  warm: (signal) => shared(path, decode, signal)
-})
+const join = (path: string, decode: Decode, user: boolean): Effect.Effect<Entry, ApiError, Api> =>
+  Effect.flatMap(Effect.context<Api>(), (context) =>
+    Effect.suspend(() => {
+      let flight = inflight.get(path)
+      // A request over is no longer shared, even if its fiber ended before anyone could drop it.
+      if (flight === undefined || flight.fiber.pollUnsafe() !== undefined) {
+        const started: Flight = { fiber: Effect.runForkWith(context)(ask(path, decode)), users: 0 }
+        started.fiber.addObserver(() => {
+          if (inflight.get(path) === started) inflight.delete(path)
+        })
+        flight = started
+        if (started.fiber.pollUnsafe() === undefined) inflight.set(path, started)
+        else inflight.delete(path)
+      }
+      const f = flight
+      // Joined before the background is cut: a request both wanted goes on.
+      f.users++
+      if (user) {
+        userRequests++
+        for (const cut of background) cut()
+      }
+      return Fiber.await(f.fiber).pipe(
+        Effect.onExit(() =>
+          Effect.sync(() => {
+            if (user) userRequests--
+            f.users--
+            if (f.users === 0 && f.fiber.pollUnsafe() === undefined) {
+              if (inflight.get(path) === f) inflight.delete(path)
+              f.fiber.interruptUnsafe()
+            }
+          })
+        ),
+        Effect.flatMap((exit) =>
+          Exit.isSuccess(exit)
+            ? Effect.succeed(exit.value)
+            : Cause.hasInterruptsOnly(exit.cause)
+            ? Effect.fail(new Aborted({ url: path }))
+            : Effect.failCause(exit.cause)
+        )
+      )
+    }))
+
+/**
+ * One request of the API. `peek` is the last answer seen, at once (undefined: never asked); `fetch` asks the server,
+ * and gives back the very same object when the answer has not changed. Interrupting `fetch` cuts the request when no
+ * one else waits for it.
+ */
+export interface Resource<A> {
+  readonly key: string
+  readonly peek: () => A | undefined
+  readonly fetch: Effect.Effect<A, ApiError, Api>
+  /** `fetch` as background work: it does not count as a request of the user, and does not cut the background. */
+  readonly warm: Effect.Effect<unknown, ApiError, Api>
+}
+
+type Decodable = Schema.Top & { readonly DecodingServices: never }
+
+const resource = <S extends Decodable>(path: string, schema: S): Resource<S["Type"]> => {
+  const parse = Schema.decodeUnknownEffect(schema)
+  const decode: Decode = (raw) => Effect.mapError(parse(raw), (e) => new DecodeError({ url: path, issue: e.message }))
+  return {
+    key: path,
+    peek: () => entries.get(path)?.value as S["Type"] | undefined,
+    fetch: Effect.map(join(path, decode, true), (e) => e.value as S["Type"]),
+    warm: join(path, decode, false)
+  }
+}
 
 const composites = new Map<string, { readonly parts: ReadonlyArray<unknown>; readonly value: unknown }>()
 
@@ -379,12 +237,12 @@ const all = <A extends ReadonlyArray<unknown>, T>(
   }
   return {
     key,
-    cached: () => {
-      const parts = rs.map((r) => r.cached())
+    peek: () => {
+      const parts = rs.map((r) => r.peek())
       return parts.some((p) => p === undefined) ? undefined : compose(parts)
     },
-    fetch: async (signal) => compose(await Promise.all(rs.map((r) => r.fetch(signal)))),
-    warm: (signal) => Promise.all(rs.map((r) => r.warm(signal)))
+    fetch: Effect.map(Effect.all(rs.map((r) => r.fetch), { concurrency: "unbounded" }), compose),
+    warm: Effect.all(rs.map((r) => r.warm), { concurrency: "unbounded" })
   }
 }
 
@@ -403,55 +261,87 @@ const localized = <T extends { readonly i18n?: Readonly<Record<string, Localized
 
 /** One page of the scouting list: the server filters, sorts and paginates. */
 export const players = (q: PlayersQuery) =>
-  resource<PlayersPage>(`/api/players${
-    query({
-      period: q.period,
-      role: q.role,
-      q: q.q,
-      tracked: q.tracked ? "1" : "",
-      champion: q.champion,
-      tier: q.tier,
-      lp_min: q.lp_min,
-      lp_max: q.lp_max,
-      sort: q.sort,
-      dir: q.dir,
-      limit: q.limit,
-      offset: q.offset,
-      ...(q.ids === undefined ? {} : { ids: q.ids })
-    })
-  }`)
-/** Old servers have no ratings: that is an empty catalog, not an error. */
-export const ratingCatalog = (): Promise<ReadonlyArray<ApiRatingInfo>> =>
-  resource<ReadonlyArray<ApiRatingInfo>>("/api/ratings").fetch().then((all) => all.map(localized)).catch(() => [])
-const COMMUNITY_DRAGON = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1"
+  resource(
+    `/api/players${
+      query({
+        period: q.period,
+        role: q.role,
+        q: q.q,
+        tracked: q.tracked ? "1" : "",
+        champion: q.champion,
+        tier: q.tier,
+        lp_min: q.lp_min,
+        lp_max: q.lp_max,
+        sort: q.sort,
+        dir: q.dir,
+        limit: q.limit,
+        offset: q.offset,
+        ...(q.ids === undefined ? {} : { ids: q.ids })
+      })
+    }`,
+    PlayersPage
+  )
+
+const ratings = all([resource("/api/ratings", Schema.Array(ApiRatingInfo))] as const, (r) => r.map(localized))
+
+/** The rating catalog in the interface language. Old servers have no ratings: that is an empty catalog, not an error. */
+export const ratingCatalog: Effect.Effect<ReadonlyArray<ApiRatingInfo>, never, Api> = ratings.fetch.pipe(
+  Effect.catch(() => Effect.succeed([]))
+)
+
 /** The champions' display names from Community Dragon, by Riot name and by id. */
 export interface ChampionNames {
   readonly byAlias: ReadonlyMap<string, string>
   readonly byId: ReadonlyMap<number, string>
 }
 export const EMPTY_CHAMPION_NAMES: ChampionNames = { byAlias: new Map(), byId: new Map() }
+
+const decodeSummary = Schema.decodeUnknownEffect(Schema.Array(ChampionSummary))
 let names: Promise<ChampionNames> | undefined
-/** The champions' display names ("Wukong" for "MonkeyKing"), from Community Dragon; asked once a session. */
-export const championNames = (): Promise<ChampionNames> =>
-  names ??= (async () => {
-    const all = useMock
-      ? await resource("/api/champion-list").fetch()
-      : await (await fetch(`${COMMUNITY_DRAGON}/champion-summary.json`)).json()
-    const list = (all as ReadonlyArray<ApiChampionRef>).filter((c) => c.id > 0)
-    return {
-      byAlias: new Map(list.map((c) => [c.alias, c.name])),
-      byId: new Map(list.map((c) => [c.id, c.name]))
-    }
-  })().catch(() => EMPTY_CHAMPION_NAMES)
+/**
+ * The champions' display names ("Wukong" for "MonkeyKing"), asked once a session; empty when Community Dragon does
+ * not answer (the screens fall back to Riot's names).
+ */
+export const championNames: Effect.Effect<ChampionNames, never, Api> = Effect.flatMap(
+  Effect.context<Api>(),
+  (context) =>
+    Effect.promise(() =>
+      names ??= Effect.runPromiseWith(context)(
+        Api.use((api) => api.championSummary).pipe(
+          Effect.flatMap(decodeSummary),
+          Effect.map((all): ChampionNames => {
+            const list = all.filter((c) => c.id > 0)
+            return {
+              byAlias: new Map(list.map((c) => [c.alias, c.name])),
+              byId: new Map(list.map((c) => [c.id, c.name]))
+            }
+          }),
+          Effect.catch(() => Effect.succeed(EMPTY_CHAMPION_NAMES))
+        )
+      )
+    )
+)
+
 /** The name a champion is shown under; Riot's name when Community Dragon has none (or has not answered). */
 export const championDisplayName = (
   riotName: string,
   names: ChampionNames | null | undefined,
   id?: number
 ): string => (id === undefined ? undefined : names?.byId.get(id)) ?? names?.byAlias.get(riotName) ?? riotName
+
+/** A champion of the picker: `alias` is what the API's `champion` parameter takes. */
+export interface ApiChampionRef {
+  readonly id: number
+  readonly name: string
+  readonly alias: string
+  /** The games on it in the period and role the picker was asked for. */
+  readonly games?: number
+}
+
 /** The champions of the picker: those played in the period (and role), most played first. */
 export const championsPlayed = (period: string, role: string) =>
-  resource<ReadonlyArray<ApiChampionPlayed>>(`/api/champions${query({ period, role })}`)
+  resource(`/api/champions${query({ period, role })}`, Schema.Array(ApiChampionPlayed))
+
 /** The picker's entries, named for display (Riot's name when Community Dragon does not answer). */
 export const championRefs = (
   played: ReadonlyArray<ApiChampionPlayed>,
@@ -463,26 +353,29 @@ export const championRefs = (
     alias: c.champion_name,
     games: c.games
   }))
-/** The metric catalog; loads the categories with it (`categories.ts`). */
-export const metrics = () =>
-  Promise.all([
-    resource<ReadonlyArray<ApiMetric>>("/api/metrics").fetch(),
-    resource<ReadonlyArray<ApiCategory>>("/api/categories").fetch()
-  ]).then(([all, categories]) => {
-    setCategories(categories.map(localized))
-    return all.map(localized)
-  })
+
+/** The metric catalog and its categories (in display order), in the interface language. */
+export interface Catalog {
+  readonly metrics: ReadonlyArray<ApiMetric>
+  readonly categories: ReadonlyArray<ApiCategory>
+}
+
+export const catalog: Resource<Catalog> = all(
+  [resource("/api/metrics", Schema.Array(ApiMetric)), resource("/api/categories", Schema.Array(ApiCategory))] as const,
+  (metrics, categories): Catalog => ({ metrics: metrics.map(localized), categories: categories.map(localized) })
+)
+
 export const player = (puuid: string, q: PlayerQuery) =>
-  resource<ApiPlayerDetail>(
+  resource(
     `/api/players/${enc(puuid)}${query({ period: q.period, role: q.role, champion: q.champion })}`,
-    (raw) => ({ ...(raw as ApiPlayerDetail), winrate: (raw as ApiPlayerDetail).winrate ?? 0 })
+    ApiPlayerDetail
   )
 export const champions = (puuid: string, period: string) =>
-  resource<ReadonlyArray<ApiChampion>>(`/api/players/${enc(puuid)}/champions${query({ period })}`)
+  resource(`/api/players/${enc(puuid)}/champions${query({ period })}`, Schema.Array(ApiChampion))
 export const duos = (puuid: string, period: string) =>
-  resource<ReadonlyArray<ApiDuo>>(`/api/players/${enc(puuid)}/duos${query({ period })}`)
+  resource(`/api/players/${enc(puuid)}/duos${query({ period })}`, Schema.Array(ApiDuo))
 export const rankHistory = (puuid: string, period: string) =>
-  resource<ReadonlyArray<ApiRankPoint>>(`/api/players/${enc(puuid)}/rank-history${query({ period })}`)
+  resource(`/api/players/${enc(puuid)}/rank-history${query({ period })}`, Schema.Array(ApiRankPoint))
 
 /** What goes with a player whatever the role and the champion: the pool, the duos, the LP curve. */
 export interface PlayerContext {
@@ -500,47 +393,50 @@ export const playerContext = (puuid: string, period: string): Resource<PlayerCon
 /**
  * Warms the cache with what opening a player's sheet from the list asks (its sheet in the main role, then its
  * context), one request at a time, nothing already seen. Background work: it gives up while the user waits for a
- * request, and when a new one starts. Aborting `signal` stops it too. True when all of it is in the cache.
+ * request, and when a new one starts; interrupting it cuts its request. True when all of it is in the cache.
  */
-export const prefetchPlayer = async (puuid: string, period: string, signal: AbortSignal): Promise<boolean> => {
-  const ctl = new AbortController()
-  const stop = () => ctl.abort()
-  signal.addEventListener("abort", stop)
-  background.add(ctl)
-  try {
-    for (
-      const r of [
-        player(puuid, { period, role: "", champion: "" }),
-        champions(puuid, period),
-        duos(puuid, period),
-        rankHistory(puuid, period)
-      ]
-    ) {
-      if (userRequests > 0 || ctl.signal.aborted) return false
-      if (r.cached() === undefined) await r.warm(ctl.signal)
-    }
-    return !ctl.signal.aborted
-  } catch {
-    // Cut or failed: the click will ask.
-    return false
-  } finally {
-    background.delete(ctl)
-    signal.removeEventListener("abort", stop)
-  }
-}
+export const prefetchPlayer = (puuid: string, period: string): Effect.Effect<boolean, never, Api> =>
+  Effect.gen(function*() {
+    const cut = yield* Deferred.make<boolean>()
+    const stop = () => Deferred.doneUnsafe(cut, Effect.succeed(false))
+    const steps = Effect.gen(function*() {
+      for (
+        const r of [
+          player(puuid, { period, role: "", champion: "" }),
+          champions(puuid, period),
+          duos(puuid, period),
+          rankHistory(puuid, period)
+        ]
+      ) {
+        if (userRequests > 0) return false
+        if (r.peek() === undefined) yield* r.warm
+      }
+      return true
+    })
+    background.add(stop)
+    return yield* Effect.raceFirst(steps, Deferred.await(cut)).pipe(
+      Effect.ensuring(Effect.sync(() => background.delete(stop))),
+      // Cut or failed: the click will ask.
+      Effect.catch(() => Effect.succeed(false))
+    )
+  })
 
 // ---- Stale-while-revalidate, as the commands of the screens use it -------------------------------
 
 /**
  * The kept answer at once (as a message), then the server's when it differs. A failure is a message only when
- * nothing was shown: a kept answer stays on screen. Interrupting the stream aborts the request.
+ * nothing was shown: a kept answer stays on screen. Interrupting the stream cuts the request.
  */
-export const swr = <T, M>(r: Resource<T>, ok: (value: T) => M, failed: (reason: string) => M): Stream.Stream<M> =>
+export const swr = <A, M, F = M>(
+  r: Resource<A>,
+  ok: (value: A) => M,
+  failed: (error: ApiError) => F
+): Stream.Stream<M | F, never, Api> =>
   Stream.suspend(() => {
-    const cached = r.cached()
-    const fresh = Effect.tryPromise({ try: (signal) => r.fetch(signal), catch: (e) => String(e) }).pipe(
-      Effect.map((v): ReadonlyArray<M> => (v === cached ? [] : [ok(v)])),
-      Effect.catch((reason) => Effect.succeed(cached === undefined ? [failed(reason)] : []))
+    const cached = r.peek()
+    const fresh = r.fetch.pipe(
+      Effect.map((v): ReadonlyArray<M | F> => (v === cached ? [] : [ok(v)])),
+      Effect.catch((e) => Effect.succeed(cached === undefined ? [failed(e)] : []))
     )
     return Stream.concat(
       cached === undefined ? Stream.empty : Stream.succeed(ok(cached)),

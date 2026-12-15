@@ -29,10 +29,12 @@ README to move to a newer one).
 2. **Messages are tagged unions** (`UiSchema.TaggedEnum({ Clicked: {}, Loaded: { rows: ... } })`). A view never
    changes state: it emits messages (`.on("click", Msg.Clicked())`), and `update` returns the next model.
 
-3. **Side effects are Commands.** A load, a write to `localStorage`, a change of address: a `Command.Service` with a
-   `layer` that runs the effect and answers with a message. `update` asks for it with `$.set(next).run(Load.make(...))`;
-   the component gets its layers with `Component.provide(...)`. See `LoadMetrics` in
-   `web/src/examples/metricsPage.ts`, or every load of the application in `web/src/screens/msg.ts`.
+3. **Side effects are Commands and Subscriptions.** A load, a write to the watchlist's storage, a change of address:
+   a `Command.Service` with a `layer` that runs the effect and answers with a message. `update` asks for it with
+   `$.set(next).run(Load.make(...))`; the component gets its layers with `Component.provide(...)`. Work that follows
+   the props or the model (the rows of the filters on screen) is a Subscription keyed on what it depends on:
+   `Subscription.make("list", [key], () => stream)` starts again when the key changes. See `LoadMetrics` in
+   `web/src/examples/metricsPage.ts`, and the subscriptions of `ScoutingPage` in `web/src/screens/scouting.ts`.
 
 4. **Views are functions of `h`.** `h.div.class("x").children(...)`, `.on(event, message)`, `.attr(...)`, `.key(...)`
    for lists. Pinkward's library (`web/src/ui/`) is made of plain functions `(h, props) => node`, so they compose like
@@ -40,16 +42,37 @@ README to move to a newer one).
    arguments did not change (the screens use it to stay fast).
 
 5. **A component is used like a view function**: `Kit(h, { key: "kit" })` draws the component and keeps its own state.
+   It takes `props`, and answers its parent with `events` (`$.emit(...)`), mapped to the parent's messages by
+   `onEmit`. A parent never sends a child a message: a request to a child is a prop.
+
+## Routes, data and errors
+
+- **Routes** are a `Route.union` in `web/src/screens/routes.ts`, read and written by Effect UI's Router in the
+  address's fragment (`BrowserRouter.layerHash`: `#/player/<puuid>`). Build a link with `href(playerRoute(id))`, never
+  by hand; navigate with `Router.push(AppRoute, route)`. The shell (`App.ts`) holds the route and passes each screen
+  what it needs.
+- **Data** comes from `web/src/data/api.ts`: each request (`players(q)`, `player(puuid, q)`, `catalog`...) is a
+  `Resource` with `fetch` (an Effect needing the `Api` service), `peek` (the cached answer, at once) and `swr` (a
+  stream: the cached answer, then the server's when it changed). `Api` has two layers, `ApiLive` (the server) and
+  `ApiMock` (`?mock=1`, the snapshot in `web/src/mock/`), chosen in `main.ts`. A command handler that asks the API
+  is wrapped in `viaApi.effect(...)` or `viaApi.stream(...)`.
+- **Answers are validated**: every shape is a Schema in `web/src/data/schema.ts` (types derive from them), decoded once
+  when it arrives. A failure is a tagged error of `web/src/data/errors.ts` (`HttpError`, `DecodeError`,
+  `NetworkError`, `Aborted`); a screen keeps it in its model and shows `ErrorState` with `errorText(error)`.
 
 ## Where this is in Pinkward
 
 | What | Where |
 | --- | --- |
-| The application: its model, routes, messages, loads | `web/src/screens/App.ts`, `web/src/screens/msg.ts` |
+| The shell: sidebar, top bar, palette, what the screens share | `web/src/screens/App.ts` |
+| The addresses | `web/src/screens/routes.ts` |
+| The screens (components) | `scouting.ts`, `player.ts`, `compare.ts`, `watch.ts` in `web/src/screens/` |
 | A self-contained screen (its own component) | `web/src/screens/pages.ts`, example in `web/src/examples/metricsPage.ts` |
 | The blocks of the player sheet | `PLAYER_BLOCKS` in `web/src/screens/player.ts` |
 | The UI library (buttons, tables, charts) | `web/src/ui/`, documented in `docs/ui.md`, shown at `#/kit` |
-| Calls to the API | `web/src/data/api.ts` |
+| Calls to the API, their Schemas and errors | `web/src/data/api.ts`, `schema.ts`, `errors.ts` |
+| Mounting and the platform layers (router, API, storage) | `web/src/main.ts` |
+| Unit tests (`npm test`, vitest and `@effect/vitest`) | `*.test.ts` next to the code |
 | Texts | `web/src/i18n/` (see `docs/ui.md`, "Text, languages and formats") |
 
 How to add a screen or change the player sheet: `docs/GUIDE.md`, "Change the screens".

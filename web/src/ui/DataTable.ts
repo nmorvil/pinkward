@@ -90,6 +90,8 @@ const Events = UiSchema.TaggedEnum({
 // The pointer's last real move, and over what. A row the pointer lands on without moving (a menu closing over it, rows
 // drawn again under it) is not hovered: only a move into a row says the user is looking at it. `pointerover` comes
 // before `mouseenter`, `pointermove` after: both are watched, and a position already seen is no move.
+// Module state on purpose: the table's event handlers read it synchronously, and a Subscription would send a message
+// (and an update) for every pointer move of the page.
 let lastMove = -Infinity
 let lastOnRow = false
 let lastX = -1

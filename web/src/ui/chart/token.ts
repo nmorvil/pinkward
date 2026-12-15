@@ -2,6 +2,7 @@
 // size or thickness. Geometry computations (placement, collisions) read here what the CSS decides.
 // Read once each: reading a computed style while the page is being drawn forces the browser to compute the styles of
 // the whole document, on every read. The tokens only change with the viewport (media queries): a resize forgets them.
+// A module cache on purpose: the charts read it while they are drawn, from pure view functions no service reaches.
 const cache = new Map<string, number>()
 if (typeof addEventListener === "function") addEventListener("resize", () => cache.clear())
 

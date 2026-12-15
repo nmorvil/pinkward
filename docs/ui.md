@@ -14,6 +14,7 @@ web/src/
   ui/*.ts               charts (RadarChart, Swarm, Pizza, PercentileBars, Histogram, ScatterChart, MapChart, Heatmap),
                         cards (ShareCard) and PNG export
   kit/                  the /kit showcase and its sample data
+  data/, screens/       the API and the application's screens, outside the library (see docs/effect-ui.md)
 ```
 
 - **Tokens**: TypeScript contains no colour, font size, stroke width or radius. It reads tokens (`tok("--chart-mark-r")`
@@ -241,3 +242,6 @@ parameters are typed from the text).
   constraint comes from Effect UI.
 - The tints of the mini rank crests (`rankCrests.ts`) are the official artwork's, so they are coloured despite the
   black and white theme.
+- Two module-level caches read while drawing: the tokens (`chart/token.ts`, forgotten on resize) and the pointer's last
+  move over a table (`DataTable.ts`). Pure view functions cannot reach a service, and a Subscription would send a
+  message for every pointer move.

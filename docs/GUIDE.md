@@ -228,9 +228,13 @@ A block is a function of plain data: anything of `web/src/ui/` fits in it (see t
 `Champions` or `Form`, for loads that depend on the sheet's filters).
 
 **Add a screen.** A screen of its own is a page: an Effect UI component in a file, plus one entry in `PAGES`
-(`web/src/screens/pages.ts`) with its path, label, icon and sidebar section. It appears at `#/<path>`, in the sidebar
-and in the command palette (⌘K), and its code loads on first visit. `web/src/examples/metricsPage.ts` is a complete
-page (it loads the metric catalog and lists it by category) with the entry to paste in its header comment.
+(`web/src/screens/pages.ts`) with its path, label, icon, sidebar section and a `load` that imports the component. It
+appears at `#/<path>` (the `Page` route of `web/src/screens/routes.ts`), in the sidebar and in the command palette
+(⌘K), and its code loads on first visit (`Component.lazy`). `web/src/examples/metricsPage.ts` is a complete page (it
+loads the metric catalog through the `Api` service and lists it by category, with its error state) with the entry to
+paste in its header comment. The built-in screens (the table, the sheet, the comparison, the watchlist) are
+components too, wired in `web/src/screens/App.ts`; a new data shape of the API is a Schema in
+`web/src/data/schema.ts`, and a new request a `resource(path, Schema)` in `web/src/data/api.ts`.
 
 **Build with the library.** Tables, percentile bars, charts (radar, pizza, swarm, scatter, map, heatmap), share cards:
 `web/src/ui/`, documented in `docs/ui.md` and shown live at `#/kit`. Every text goes through `t()` and the
@@ -282,8 +286,12 @@ It runs, in order:
 4. `pinkward check` — the SQL/TOML validator;
 5. `scripts/perf-check.sh` — the frozen performance set with its budgets (full pass, one new
    lot, nothing new, API latency); skipped when there is no set, make yours once with `scripts/perf-set.py`;
-6. `npm run e2e` in `web/` — Playwright end-to-end tests of the built front on the mock (`?mock=1`): main journeys,
+6. `npm test` in `web/` — unit tests of the front's logic (vitest and `@effect/vitest`): the derived values, the
+   addresses, the `Api` service against the mock and fake transports;
+7. `npm run e2e` in `web/` — Playwright end-to-end tests of the built front on the mock (`?mock=1`): main journeys,
    console errors and horizontal overflow at 390 and 1440 px (under a minute, no API or network needed).
+   `node scripts/perf.mjs <label>` after a build times the main interactions and takes screenshots, to compare two
+   versions.
 
 Tests per metric use `tests/fixtures/`: a few small fake Riot payloads (matches, timelines, league entries) built by
 `tests/fixtures/generate.py`, run through the whole pipeline by `cargo test`. To pin a metric's value on them, add

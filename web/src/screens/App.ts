@@ -1,41 +1,46 @@
-// The application: shell (sidebar, top bar, command palette) and the router (hash).
-// Screens are in `scouting.ts`, `player.ts`, `compare.ts`; data comes from `../data/api.ts`.
-import { Component } from "@effect/ui"
+// The application's shell: the sidebar, the top bar, the command palette, the route (Effect UI's Router, `routes.ts`)
+// and what the screens share (the period, the catalogs, the watchlist). Each screen is a component that owns its own
+// state and loads: `scouting.ts`, `player.ts`, `compare.ts`, `watch.ts`, and the pages of `pages.ts`.
+import { Command, Component, Mount, Router, Subscription, UiSchema, View } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
-import { Layer, Schema } from "effect"
+import { Effect, Layer, Option, Schema, Stream } from "effect"
 import {
   type ApiChampionRef,
-  type ApiMetric,
   type ApiPlayer,
-  type ApiPlayerDetail,
   type ApiRatingInfo,
+  type Catalog,
+  catalog,
   type ChampionNames,
+  championNames,
+  championRefs,
+  championsPlayed,
   EMPTY_CHAMPION_NAMES,
-  PERIODS,
   player,
-  type PlayerContext,
   playerContext,
-  type PlayerQuery,
-  players
+  players,
+  prefetchPlayer,
+  ratingCatalog,
+  swr,
+  userWaiting,
+  viaApi
 } from "../data/api.ts"
-import { API_ROLE, defaultRating, type ScoutRow, scoutRow, splitId, toRole } from "../data/derive.ts"
+import { API_ROLE, defaultRating, splitId, toRole } from "../data/derive.ts"
+import { ApiError, errorText } from "../data/errors.ts"
 import {
   exportText,
-  idsOf,
   importText,
-  isWatched,
   markSeen,
   observe,
-  readWatchlist,
   startVisit,
   toggle,
-  type Watchlist
+  type Watchlist,
+  WatchStore
 } from "../data/watch.ts"
 import { num, t } from "../i18n/index.ts"
+import { pointerOnRow } from "../ui/DataTable.ts"
 import {
   type CommandItem,
   ErrorState,
-  type Role,
   ROLES,
   Sidebar,
   type SidebarItem,
@@ -44,332 +49,331 @@ import {
   Toasts,
   Topbar
 } from "../ui/index.ts"
-import { loadedScreen, type ScreenName } from "./lazy.ts"
+import { pageAt, pageComponent, PAGES } from "./pages.ts"
 import {
-  type AppMsg,
-  compareHash,
-  detailKey,
-  DismissToast,
-  ExportWatch,
-  Go,
-  ImportWatch,
-  listKey,
-  LoadCatalog,
-  LoadChampionNames,
-  LoadChampions,
-  LoadContext,
-  LoadDetail,
-  LoadDirectory,
-  LoadList,
-  LoadRatings,
-  LoadScreen,
-  LoadWatch,
-  M,
-  Msg,
-  PAGE_SIZE,
-  parseRoute,
-  playerHash,
-  Prefetch,
-  ReadWatch,
-  ReplaceUrl,
-  SaveWatch,
-  WATCH_HASH
-} from "./msg.ts"
-import { loadedPage, pageAt, PAGES } from "./pages.ts"
-import { addFilter, Scouting } from "./scouting.ts"
+  AppRoute,
+  compareRoute,
+  DEFAULT_PERIOD,
+  href,
+  isSheet,
+  namesTable,
+  periodOf,
+  playerRoute,
+  SCOUTING,
+  type Search,
+  WATCH
+} from "./routes.ts"
+import { ScoutingPage } from "./scouting.ts"
 import "./App.css"
 import "../ui/CommandPalette.css"
 
+// The screens other than the table load on first use; hovering a row loads the sheet's ahead (`Prefetch`).
+const PlayerSheet = Component.lazy("PlayerSheet", () => import("./player.ts").then((m) => m.PlayerSheet))
+const ComparePage = Component.lazy("Compare", () => import("./compare.ts").then((m) => m.ComparePage))
+const WatchPage = Component.lazy("Watchlist", () => import("./watch.ts").then((m) => m.WatchPage))
+const CommandPalette = Component.lazy(
+  "CommandPalette",
+  () => import("../ui/CommandPalette.ts").then((m) => m.CommandPaletteComponent)
+)
+
+/** What a lazy screen shows while its code loads, when nothing should. */
+const NOTHING = View.text("")
+
+const Msg = UiSchema.TaggedEnum({
+  ChangedRoute: { route: AppRoute },
+  LoadedCatalog: { catalog: Schema.Any },
+  LoadedRatings: { ratings: Schema.Any },
+  LoadedChampionNames: { names: Schema.Any },
+  LoadedDirectory: { players: Schema.Any },
+  LoadedChampions: { champions: Schema.Any },
+  Failed: { error: ApiError },
+  Retried: {},
+  OpenedPlayer: { id: Schema.String },
+  HoveredRow: { id: Schema.String },
+  Prerender: { puuid: Schema.String, period: Schema.String },
+  PickedPeriod: { value: Schema.String },
+  Named: { puuid: Schema.String, riotId: Schema.String },
+  TouchedSheet: {},
+  OpenedPalette: { mode: Schema.String },
+  ClosedPalette: {},
+  PickedCommand: { id: Schema.String },
+  OpenedMenu: {},
+  ClosedMenu: {},
+  ToggledWatch: { puuid: Schema.String, riotId: Schema.String },
+  ObservedWatch: { players: Schema.Any },
+  LoadedWatchlist: { list: Schema.Any },
+  FocusedWindow: {},
+  MarkedSeen: {},
+  ExportedWatch: {},
+  PickedImport: { file: Schema.Any },
+  ImportedWatch: { text: Schema.String },
+  FailedImport: {},
+  ClosedToast: { key: Schema.String }
+})
+
+// ---- Commands ------------------------------------------------------------------------------------
+
+class LoadCatalog extends Command.Service<LoadCatalog>()("pinkward/LoadCatalog", {
+  args: {},
+  success: Msg,
+  stream: true,
+  mode: "switch"
+}) {
+  static readonly layer = this.toLayer(
+    viaApi.stream(() => swr(catalog, (c) => Msg.LoadedCatalog({ catalog: c }), (error) => Msg.Failed({ error })))
+  )
+}
+
+class LoadRatings extends Command.Service<LoadRatings>()("pinkward/LoadRatings", { args: {}, success: Msg }) {
+  static readonly layer = this.toLayer(
+    viaApi.effect(() => Effect.map(ratingCatalog, (ratings) => Msg.LoadedRatings({ ratings })))
+  )
+}
+
+/** The champions' display names, loaded once at startup in the background; screens fall back to Riot's names. */
+class LoadChampionNames extends Command.Service<LoadChampionNames>()("pinkward/LoadChampionNames", {
+  args: {},
+  success: Msg
+}) {
+  static readonly layer = this.toLayer(
+    viaApi.effect(() => Effect.map(championNames, (names) => Msg.LoadedChampionNames({ names })))
+  )
+}
+
+/** The pause before a hovered row is loaded: the pointer passing over rows asks nothing. */
+const HOVER_DELAY = "80 millis"
+/** The rest on a row, from the pointer's arrival, after which its sheet is drawn ahead (hidden) once loaded. */
+const PRERENDER_AFTER = 250
+
+/** The browser's next idle moment (at most `timeout` ms away). */
+const idle = (timeout: number) =>
+  Effect.callback<void>((resume) => {
+    const done = () => resume(Effect.void)
+    if (typeof requestIdleCallback !== "function") {
+      const id = setTimeout(done, 0)
+      return Effect.sync(() => clearTimeout(id))
+    }
+    const id = requestIdleCallback(done, { timeout })
+    return Effect.sync(() => cancelIdleCallback(id))
+  })
+
+/**
+ * Loads the sheet of the hovered row (its code and its data) ahead of the click; hovering another row cuts it. Then,
+ * while the pointer still rests on the row and the browser is idle, asks for the sheet to be drawn ahead
+ * (`Prerender`): drawing it is the longest part of opening it. Never while a request of the user is on its way.
+ */
+class Prefetch extends Command.Service<Prefetch>()("pinkward/Prefetch", {
+  args: { puuid: Schema.String, period: Schema.String },
+  success: Schema.Union([Msg, Component.Noop]),
+  mode: "switch"
+}) {
+  static readonly layer = this.toLayer(
+    viaApi.effect(({ period, puuid }: { puuid: string; period: string }) =>
+      Effect.gen(function*() {
+        const start = performance.now()
+        yield* Effect.sleep(HOVER_DELAY)
+        void PlayerSheet.preload()
+        if (!(yield* prefetchPlayer(puuid, period))) return Component.noop
+        const wait = PRERENDER_AFTER - (performance.now() - start)
+        if (wait > 0) yield* Effect.sleep(wait)
+        yield* idle(300)
+        return pointerOnRow() && !userWaiting() ? Msg.Prerender({ puuid, period }) : Component.noop
+      })
+    )
+  )
+}
+
+const LAZY = { palette: CommandPalette, compare: ComparePage } as const
+
+/** Loads a screen's code ahead (the comparison, while its player is being picked). */
+class Preload extends Command.Service<Preload>()("pinkward/Preload", {
+  args: { screen: Schema.Literals(["palette", "compare"]) },
+  success: Component.Noop
+}) {
+  static readonly layer = this.toLayer(({ screen }) =>
+    Effect.promise(() => LAZY[screen].preload()).pipe(Effect.as(Component.noop))
+  )
+}
+
+/** A command handler that reads or writes the watchlist through the `WatchStore` of its layer. */
+const viaStore = <A, M>(f: (store: WatchStore["Service"], args: A) => Effect.Effect<M>) =>
+  WatchStore.use((s) => Effect.succeed((args: A) => f(s, args)))
+
+class SaveWatch extends Command.Service<SaveWatch>()("pinkward/SaveWatch", {
+  args: { list: Schema.Any },
+  success: Component.Noop
+}) {
+  static readonly layer = this.toLayer(
+    viaStore((s, { list }: { list: Watchlist }) => Effect.as(s.write(list), Component.noop))
+  )
+}
+
+/** The list as another tab may have left it: read again when the window comes back. */
+class ReadWatch extends Command.Service<ReadWatch>()("pinkward/ReadWatch", { args: {}, success: Msg }) {
+  static readonly layer = this.toLayer(viaStore((s) => Effect.map(s.read, (list) => Msg.LoadedWatchlist({ list }))))
+}
+
+class ExportWatch extends Command.Service<ExportWatch>()("pinkward/ExportWatch", {
+  args: { text: Schema.String, filename: Schema.String },
+  success: Component.Noop
+}) {
+  static readonly layer = this.toLayer(({ filename, text }) =>
+    Effect.sync(() => {
+      const url = URL.createObjectURL(new Blob([text], { type: "application/json" }))
+      const a = document.createElement("a")
+      a.href = url
+      a.download = filename
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      return Component.noop
+    })
+  )
+}
+
+class ImportWatch extends Command.Service<ImportWatch>()("pinkward/ImportWatch", {
+  args: { file: Schema.instanceOf(File) },
+  success: Msg
+}) {
+  static readonly layer = this.toLayer(({ file }) =>
+    Effect.tryPromise(() => file.text()).pipe(
+      Effect.map((text) => Msg.ImportedWatch({ text })),
+      Effect.catch(() => Effect.succeed(Msg.FailedImport()))
+    )
+  )
+}
+
+/** How long a message stays at the bottom of the screen. */
+const TOAST_FOR = "5 seconds"
+
+class DismissToast extends Command.Service<DismissToast>()("pinkward/DismissToast", {
+  args: { key: Schema.String },
+  success: Msg
+}) {
+  static readonly layer = this.toLayer(({ key }) =>
+    Effect.sleep(TOAST_FOR).pipe(Effect.map(() => Msg.ClosedToast({ key })))
+  )
+}
+
+// A parked screen (see the view) must not keep or take the focus, nor be read: `inert`, and the focus left in it (the
+// row clicked) goes. Both make the browser compute styles and layout at once: done once the switch is on screen, not
+// in the frame that shows it.
+const Parked = Mount.make(
+  "Parked",
+  { args: { parked: Schema.Boolean } },
+  (node: HTMLElement, args, changes) => {
+    const settle = (parked: boolean) =>
+      Effect.callback<void>((resume) => {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        let frame = requestAnimationFrame(() => {
+          // The change may reach the mount before the frame that draws it: one frame more, then after it.
+          frame = requestAnimationFrame(() => {
+            timer = setTimeout(() => {
+              const focused = document.activeElement
+              if (parked && focused instanceof HTMLElement && node.contains(focused)) focused.blur()
+              if (node.hasAttribute("inert") !== parked) node.toggleAttribute("inert", parked)
+              resume(Effect.void)
+            })
+          })
+        })
+        return Effect.sync(() => {
+          cancelAnimationFrame(frame)
+          if (timer !== undefined) clearTimeout(timer)
+        })
+      })
+    return Effect.andThen(settle(args.parked), Stream.runForEach(changes, ({ parked }) => settle(parked))).pipe(
+      Effect.as(Component.noop)
+    )
+  }
+)
+
+// ---- The model -----------------------------------------------------------------------------------
+
+const Sheet = Schema.Struct({
+  route: AppRoute,
+  /** Counts the sheets opened: a sheet opened again after it was touched is a new one (it starts afresh). */
+  gen: Schema.Number,
+  dirty: Schema.Boolean
+})
+
 const Model = Schema.Struct({
-  hash: Schema.String,
+  route: AppRoute,
+  /** The search of the last scouting address: a bare `#/` goes back to it. */
+  scoutingSearch: Schema.Any,
+  /** The table has been shown: it stays drawn (parked) behind the other screens. */
+  scoutingSeen: Schema.Boolean,
   /** The last sheet or comparison shown: it stays drawn, hidden, while the table shows (see the view). */
-  lastHash: Schema.String,
-  error: Schema.String,
+  sheet: Schema.NullOr(Sheet),
+  period: Schema.String,
   catalog: Schema.Any,
+  /** Null until the API answers (the table's default sort waits for them). */
+  ratings: Schema.Any,
+  championNames: Schema.Any,
   /** The most played players: the palette's list and the duo links (not the scouting table). */
   directory: Schema.Any,
-  /** The pages of the scouting table loaded so far, and how many players match in all. */
-  list: Schema.Any,
-  total: Schema.Number,
-  /** The number of the latest list request: an older answer is ignored. */
-  seq: Schema.Number,
-  /** What the rows shown answer for (`listKey`): while it is not the filters that are on, the table is dimmed. */
-  listKey: Schema.String,
-  loadingMore: Schema.Boolean,
-  sort: Schema.String,
-  dir: Schema.String,
-  details: Schema.Record(Schema.String, Schema.Any),
-  /** The detail key each player sheet shows: the last answer for the filters that are on. */
-  shown: Schema.Record(Schema.String, Schema.String),
-  contexts: Schema.Record(Schema.String, Schema.Any),
-  /** The screen modules loaded on demand (`./lazy.ts`). */
-  screens: Schema.Record(Schema.String, Schema.Boolean),
-  /** The context key each sheet shows while the one for the period that is on is loading. */
-  shownContext: Schema.Record(Schema.String, Schema.String),
-  category: Schema.String,
-  filters: Schema.Array(Schema.String),
-  query: Schema.String,
-  period: Schema.String,
-  /** The champion pool of the sheet shows all its champions / the sheet shows 20 games instead of 10. */
-  poolAll: Schema.Boolean,
-  moreGames: Schema.Boolean,
-  ratings: Schema.Any,
-  /** The champions of the picker, and the rating the scouting table shows and sorts on. */
+  /** The champions of the picker, for the table's period and role filter. */
   champions: Schema.Any,
-  /** The champions' display names (Community Dragon), empty until it answers. */
-  championNames: Schema.Any,
-  rating: Schema.String,
-  role: Schema.String,
-  champion: Schema.String,
-  showAll: Schema.Boolean,
+  /** The Riot IDs the sheets told (the breadcrumb). */
+  names: Schema.Record(Schema.String, Schema.String),
+  failure: Schema.NullOr(ApiError),
+  attempt: Schema.Number,
   palette: Schema.String,
   menu: Schema.Boolean,
-  exporting: Schema.Boolean,
-  /** The watchlist (`../data/watch.ts`), as kept in this browser. */
+  /** The watchlist (`../data/watch.ts`), as kept in this browser, and the rows the watchlist screen showed last. */
   watch: Schema.Any,
-  /** The watched players the API has games of, over the longest period (null: not asked yet). */
   watchRows: Schema.Any,
   /** The message at the bottom of the screen: `{ key, text, tone }`, or null. */
-  toast: Schema.Any
+  toast: Schema.Any,
+  toastSeq: Schema.Number
 })
 type Model = typeof Model.Type
 
-// ---- What the model asks the server --------------------------------------------------------------
+const onScouting = (route: AppRoute) => route._tag === "Scouting" || route._tag === "NotFound"
+const searchOfRoute = (route: AppRoute): Search => route._tag === "Scouting" ? route.search : {}
 
-const roleFilter = (filters: ReadonlyArray<string>) => {
-  const f = filters.find((x) => x.startsWith("role="))
-  return f === undefined ? "" : (API_ROLE[f.slice(5) as Role] ?? "")
+/** The scouting address with these filters and this period. */
+const scoutingWith = (search: Search, period: string) =>
+  AppRoute.Scouting({ search: { ...search, period: period === DEFAULT_PERIOD ? undefined : period } })
+
+const replace = (route: AppRoute) => Router.replace(AppRoute, route).pipe(Command.asNoop)
+const push = (route: AppRoute) => Router.push(AppRoute, route).pipe(Command.asNoop)
+
+const sameRoute = (a: AppRoute | undefined, b: AppRoute) => a !== undefined && href(a) === href(b)
+
+/** The sheet for a sheet route: the one kept when it is the same and untouched, else a fresh one. */
+const sheetFor = (m: Model, route: AppRoute): Model["sheet"] =>
+  m.sheet !== null && sameRoute(m.sheet.route, route) && !m.sheet.dirty
+    ? m.sheet
+    : { route, gen: (m.sheet?.gen ?? 0) + 1, dirty: false }
+
+/** The rating the watchlist compares: the table's, else the default one. */
+const watchRating = (m: Model) => {
+  const ratings = (m.ratings ?? []) as ReadonlyArray<ApiRatingInfo>
+  const asked = (m.scoutingSearch as Search).rating
+  return ratings.some((r) => r.rating === asked) ? asked! : defaultRating(ratings) ?? ""
 }
 
-const filterValue = (filters: ReadonlyArray<string>, name: string) =>
-  filters.find((x) => x.startsWith(`${name}=`))?.slice(name.length + 1) ?? ""
-
-const championFilter = (filters: ReadonlyArray<string>) => filterValue(filters, "champion")
-
-/** The sort a fresh table starts on: the rating, else the rank. */
-const defaultSort = (m: Model) => m.rating === "" ? "lp" : `rating:${m.rating}`
-
-/** The period the watchlist measures its changes over: the longest, where games add up. */
-const LONGEST = PERIODS[PERIODS.length - 1]!
-
-const listQuery = (m: Model) => {
-  const [lpMin = "", lpMax = ""] = filterValue(m.filters, "lp").split("-")
-  return {
-    ...(m.filters.includes("watch=1") ? { ids: idsOf(m.watch as Watchlist) } : {}),
-    period: m.period,
-    role: roleFilter(m.filters),
-    q: m.query.trim(),
-    tracked: m.filters.includes("tracked=1"),
-    champion: championFilter(m.filters),
-    tier: filterValue(m.filters, "tier"),
-    lp_min: lpMin,
-    lp_max: lpMax,
-    sort: m.sort === "" ? "lp" : m.sort,
-    dir: m.dir === "asc" ? "asc" as const : "desc" as const
-  }
-}
-
-// ---- The scouting table in the address ------------------------------------------------------------
-// `#/?period=7&role=JUNGLE&tier=MASTER,GRANDMASTER&lp=500-&champion=Naafiri&sort=gold_diff_15`: what differs from a
-// fresh table, so that a link opens the same list. Written in place (`ReplaceUrl`), read at start and when the
-// browser comes back to such an address.
-
-const DEFAULT_PERIOD = "30"
-const FILTER_NAMES = ["role", "tracked", "champion", "tier", "lp"] as const
-
-const scoutingHash = (m: Model) => {
-  const ratings = m.ratings as ReadonlyArray<ApiRatingInfo>
-  const parts: Array<[string, string]> = [
-    ...(m.period === DEFAULT_PERIOD ? [] : [["period", m.period] as [string, string]]),
-    ...(m.category === "overview" ? [] : [["cat", m.category] as [string, string]]),
-    ...(m.rating === "" || m.rating === defaultRating(ratings) ? [] : [["rating", m.rating] as [string, string]]),
-    ...(m.sort === "" || m.sort === defaultSort(m) ? [] : [["sort", m.sort] as [string, string]]),
-    ...(m.dir === "asc" ? [["dir", "asc"] as [string, string]] : []),
-    ...(m.query.trim() === "" ? [] : [["q", m.query.trim()] as [string, string]]),
-    ...m.filters.map((f): [string, string] => [f.slice(0, f.indexOf("=")), f.slice(f.indexOf("=") + 1)])
-  ]
-  const enc = (x: string) => encodeURIComponent(x).replace(/%2C/g, ",")
-  return parts.length === 0 ? "#/" : `#/?${parts.map(([k, v]) => `${k}=${enc(v)}`).join("&")}`
-}
-
-/** The table an address asks for, or nothing when it names none (`#/`). */
-const fromHash = (hash: string) => {
-  const at = hash.indexOf("?")
-  if (at < 0) return undefined
-  const p = new URLSearchParams(hash.slice(at + 1))
-  const period = p.get("period") ?? ""
-  return {
-    period: (PERIODS as ReadonlyArray<string>).includes(period) ? period : DEFAULT_PERIOD,
-    category: p.get("cat") || "overview",
-    rating: p.get("rating") ?? "",
-    sort: p.get("sort") ?? "",
-    dir: p.get("dir") === "asc" ? "asc" : "desc",
-    query: p.get("q") ?? "",
-    filters: FILTER_NAMES.flatMap((k) => {
-      const raw = p.get(k)
-      if (raw === null || raw === "") return []
-      const v = k === "role"
-        ? raw.toUpperCase()
-        : k === "tracked"
-        ? "1"
-        : raw
-      return [`${k}=${v}`]
-    })
-  }
-}
-
-/** On the table, the address follows its filters. */
-const urlFor = (m: Model) => parseRoute(m.hash).name === "scouting" ? [ReplaceUrl.make({ hash: scoutingHash(m) })] : []
-
-/** The champions of the picker, for the period and the role filter of the table. */
-const championsFor = (m: Model) => LoadChampions.make({ period: m.period, role: roleFilter(m.filters) })
-
-/** The picker's champions follow the period and the role filter of the table. */
-const championsIfChanged = (next: Model, prev: Model) =>
-  next.period !== prev.period || roleFilter(next.filters) !== roleFilter(prev.filters) ? [championsFor(next)] : []
-
-const listCommand = (m: Model, seq: number, offset: number) => {
-  const q = listQuery(m)
-  return LoadList.make({ seq, ...q, ids: q.ids ?? null, offset })
-}
-
-/** The rows of the watchlist screen, asked again behind the kept ones. Nothing to ask for an empty list. */
-const watchCommands = (m: Model) => {
-  const list = m.watch as Watchlist
-  return parseRoute(m.hash).name !== "watch" || list.length === 0
-    ? []
-    : [LoadWatch.make({ ids: idsOf(list), period: LONGEST })]
-}
-
-/**
- * The list with what the watchlist screen shows now as last seen (the next visit measures from it). Only once the
- * ratings are known (the sort is set by their answer): a rating is part of what is seen.
- */
-const observed = (m: Model): Model =>
-  parseRoute(m.hash).name !== "watch" || m.watchRows === null || m.sort === ""
+/** The list with what the watchlist screen showed as last seen (the next visit measures from it). A rating is part
+ * of what is seen: only once the ratings are known. */
+const observed = (m: Model, rows: ReadonlyArray<ApiPlayer> | null): Model =>
+  rows === null || m.ratings === null
     ? m
-    : { ...m, watch: observe(m.watch as Watchlist, m.watchRows as ReadonlyArray<ApiPlayer>, m.rating, Date.now()) }
+    : { ...m, watch: observe(m.watch as Watchlist, rows, watchRating(m), Date.now()) }
 
-/** The commands after the watchlist changed: written down, the table of watched players asked again. */
-const watchChanged = (before: Model, next: Model, save = true) => {
-  if (next.watch === before.watch) return { model: next, commands: [] }
-  const ids = idsOf(next.watch as Watchlist)
-  const relist = parseRoute(next.hash).name === "scouting" && next.filters.includes("watch=1") &&
-    ids !== idsOf(before.watch as Watchlist)
-  const model = relist ? relisted(next) : next
-  // A player added comes with no row: the screen asks for them (a removed one just goes).
-  const rows = (next.watchRows ?? []) as ReadonlyArray<ApiPlayer>
-  const missing = (next.watch as Watchlist).some((w) => !rows.some((p) => p.puuid === w.puuid))
-  return {
-    model,
-    commands: [
-      ...(save ? [SaveWatch.make({ list: next.watch })] : []),
-      ...(relist ? [listCommand(model, model.seq, 0)] : []),
-      ...(missing ? watchCommands(model) : [])
-    ]
-  }
+const toast = (m: Model, text: string, tone: "ok" | "error") => {
+  const key = `t${m.toastSeq + 1}`
+  return { model: { ...m, toast: { key, text, tone }, toastSeq: m.toastSeq + 1 }, dismiss: DismissToast.make({ key }) }
 }
 
-let toastSeq = 0
-const toast = (text: string, tone: "ok" | "error") => {
-  const key = `t${++toastSeq}`
-  return { toast: { key, text, tone }, dismiss: DismissToast.make({ key }) }
-}
-
-/**
- * The model for a new list request: a new `seq`, and the first page at once when the cache holds it (the request
- * asks it again behind). Without it the rows shown stay, dimmed, until the answer.
- */
-const relisted = (m: Model): Model => {
-  const q = listQuery(m)
-  const page = players({ ...q, limit: PAGE_SIZE, offset: 0 }).cached()
-  return {
-    ...m,
-    seq: m.seq + 1,
-    loadingMore: false,
-    ...(page === undefined ? {} : { list: page.players, total: page.total, listKey: listKey(q) })
-  }
-}
-
-interface Wanted {
-  readonly lane: string
-  readonly puuid: string
-  readonly key: string
-  readonly query: PlayerQuery
-}
-
-/** The screen the sheets are for: the route's, or on the table the one kept hidden (see the view). */
-const sheetHash = (m: Model) => parseRoute(m.hash).name === "scouting" ? m.lastHash : m.hash
-
-/** The sheets a screen shows: the player's with the filters, each compared player's by default. */
-const wanted = (m: Model, hash = m.hash): ReadonlyArray<Wanted> => {
-  const route = parseRoute(hash)
-  const sheet = (lane: string, puuid: string, role: string, champion: string): Wanted => ({
-    lane,
-    puuid,
-    key: detailKey(puuid, m.period, role, champion),
-    query: { period: m.period, role, champion }
-  })
-  return route.name === "player"
-    ? [sheet("player", route.id, m.role, m.champion)]
-    : route.name === "compare"
-    ? [sheet("a", route.a, "", ""), sheet("b", route.b, "", "")]
-    : []
-}
-
-const contextKey = (m: Model, hash = m.hash) => {
-  const route = parseRoute(hash)
-  return route.name === "player" ? { puuid: route.id, key: `${route.id}|${m.period}` } : undefined
-}
-
-/**
- * The model with what the screen shows (or keeps hidden, `sheetHash`): the sheets and the context the model lacks are
- * taken from the cache when it holds them (no skeleton), and `shown` points at the sheets of the filters that are on.
- */
-const withSheets = (m: Model): Model => {
-  const hash = sheetHash(m)
-  let details = m.details
-  for (const w of wanted(m, hash)) {
-    const hit = details[w.key] === undefined ? player(w.puuid, w.query).cached() : undefined
-    if (hit !== undefined) details = { ...details, [w.key]: hit }
-  }
-  const c = contextKey(m, hash)
-  const ctx = c !== undefined && m.contexts[c.key] === undefined
-    ? playerContext(c.puuid, m.period).cached()
-    : undefined
-  const next: Model = {
-    ...m,
-    details,
-    ...(c === undefined || ctx === undefined ? {} : {
-      contexts: { ...m.contexts, [c.key]: ctx },
-      shownContext: { ...m.shownContext, [c.puuid]: c.key }
-    })
-  }
-  const shown = { ...next.shown }
-  for (const w of wanted(next, hash)) if (next.details[w.key] !== undefined) shown[w.puuid] = w.key
-  return { ...next, shown }
-}
-
-/**
- * The commands for what the screen needs: what the model does not have yet, and with `all` (a new screen) what it
- * has too, asked again behind what is shown (stale-while-revalidate, `../data/api.ts`).
- */
-const loadsFor = (m: Model, all = false) => {
-  const details = wanted(m).filter((w) => all || m.details[w.key] === undefined).map((w) =>
-    LoadDetail.make({ lane: w.lane, puuid: w.puuid, ...w.query })
-  )
-  const c = contextKey(m)
-  const context = c !== undefined && (all || m.contexts[c.key] === undefined)
-    ? [LoadContext.make({ puuid: c.puuid, period: m.period })]
-    : []
-  return [...details, ...context]
-}
-
-/** The palette's screens: `go:<hash>`. */
+/** The palette's screens: `go:<address>`. */
 const SCREEN_ITEMS = (): ReadonlyArray<CommandItem> => [
-  { id: "go:#/", group: t("app.screens"), label: t("app.scouting"), icon: "users" },
-  { id: `go:${WATCH_HASH}`, group: t("app.screens"), label: t("app.watch"), icon: "star" },
-  ...PAGES.map((p): CommandItem => ({ id: `go:#/${p.path}`, group: t("app.screens"), label: p.label(), icon: p.icon }))
+  { id: `go:${href(SCOUTING)}`, group: t("app.screens"), label: t("app.scouting"), icon: "users" },
+  { id: `go:${href(WATCH)}`, group: t("app.screens"), label: t("app.watch"), icon: "star" },
+  ...PAGES.map((p): CommandItem => ({
+    id: `go:${href(AppRoute.Page({ params: { path: p.path } }))}`,
+    group: t("app.screens"),
+    label: p.label(),
+    icon: p.icon
+  }))
 ]
 
 const itemsCache = new WeakMap<object, ReadonlyArray<CommandItem>>()
@@ -411,554 +415,260 @@ const championItems = (champions: ReadonlyArray<ApiChampionRef>, chosen: boolean
     : items
 }
 
-/** The hash of a sheet or a comparison, else "" (the table, the kit). */
-const screenOf = (hash: string) => {
-  const name = parseRoute(hash).name
-  return name === "player" || name === "compare" ? hash : ""
-}
-
-/** The screen module a route needs, when it is not the scouting table (always loaded). */
-const screenNameOf = (hash: string): ScreenName | undefined => {
-  const route = parseRoute(hash)
-  return route.name === "scouting" ? undefined : route.name === "page" ? `page:${route.path}` : route.name
-}
-
-const loadScreenNamed = (name: ScreenName | undefined, screens: Readonly<Record<string, boolean>>) =>
-  name === undefined || screens[name] === true ? [] : [LoadScreen.make({ screen: name })]
-
-const loadScreenFor = (hash: string, screens: Readonly<Record<string, boolean>>) =>
-  loadScreenNamed(screenNameOf(hash), screens)
-
-const rowsCache = new WeakMap<object, { readonly watch: Watchlist; readonly rows: ReadonlyArray<ScoutRow> }>()
-/** The rows of a page, with their stars: built again only when the page or the watchlist changes. */
-const rowsOf = (players: ReadonlyArray<ApiPlayer>, watch: Watchlist) => {
-  const hit = rowsCache.get(players)
-  if (hit !== undefined && hit.watch === watch) return hit.rows
-  const ids = new Set(watch.map((w) => w.puuid))
-  const rows = players.map((p) => scoutRow(p, ids.has(p.puuid)))
-  rowsCache.set(players, { watch, rows })
-  return rows
-}
-
-// A parked screen (see the view) must not keep or take the focus, nor be read: `inert`, and the focus left in it (the
-// row clicked) goes. Both make the browser compute styles and layout at once: done once the switch is on screen, not
-// in the frame that shows it. A screen is parked by a class change, or added parked (drawn ahead, see `Prerender`):
-// the classes of the whole document are watched, the children only of the place of the screens.
-if (typeof document !== "undefined") {
-  let pending = false
-  let place: Element | null = null
-  const screens = new MutationObserver(() => schedule())
-  const settle = () => {
-    pending = false
-    const next = document.querySelector(".app-main")
-    if (next !== place) {
-      screens.disconnect()
-      if (next !== null) screens.observe(next, { childList: true })
-      place = next
-    }
-    const focused = document.activeElement
-    if (focused instanceof HTMLElement && focused.closest(".app-body.parked") !== null) focused.blur()
-    for (const body of document.querySelectorAll(".app-main > .app-body")) {
-      const parked = body.classList.contains("parked")
-      if (body.hasAttribute("inert") !== parked) body.toggleAttribute("inert", parked)
-    }
-  }
-  const schedule = () => {
-    if (pending) return
-    pending = true
-    requestAnimationFrame(() => setTimeout(settle))
-  }
-  new MutationObserver((records) => {
-    if (records.some((r) => (r.target as Element).classList.contains("app-body"))) schedule()
-  }).observe(document, { subtree: true, attributeFilter: ["class"] })
-  addEventListener("hashchange", schedule)
-  addEventListener("load", schedule)
-}
-
-// The screens as `h.lazy` builds them: from their inputs only, so that a screen whose inputs did not change (the
-// hidden one, mostly) is neither built nor patched.
-const scoutingScreen = (
-  h: Html.H<AppMsg>,
-  list: ReadonlyArray<ApiPlayer> | null,
-  total: number,
-  catalog: ReadonlyArray<ApiMetric> | null,
-  ratings: ReadonlyArray<ApiRatingInfo>,
-  rating: string,
-  championNames: ChampionNames,
-  category: string,
-  filters: ReadonlyArray<string>,
-  query: string,
-  period: string,
-  sort: string,
-  dir: string,
-  loadingMore: boolean,
-  watch: Watchlist
-) =>
-  h.div.class("app-page scouting fill").children(Scouting(h, {
-    rows: list === null ? [] : rowsOf(list, watch),
-    total,
-    catalog: catalog ?? [],
-    ratings,
-    rating,
-    championNames,
-    category,
-    filters,
-    query,
-    period,
-    sort: { key: sort, desc: dir === "desc" },
-    loading: list === null || catalog === null,
-    loadingMore,
-    watched: watch.length
-  }))
-
-const playerScreen = (
-  h: Html.H<AppMsg>,
-  _id: string,
-  render: typeof import("./player.ts").PlayerScreen,
-  detail: ApiPlayerDetail,
-  pending: boolean,
-  context: PlayerContext | undefined,
-  catalog: ReadonlyArray<ApiMetric>,
-  ratings: ReadonlyArray<ApiRatingInfo>,
-  period: string,
-  role: string,
-  champion: string,
-  poolAll: boolean,
-  moreGames: boolean,
-  exporting: boolean,
-  directory: ReadonlyArray<ApiPlayer>,
-  watched: boolean,
-  championNames: ChampionNames
-) =>
-  h.div.class("app-page player").children(render(h, {
-    detail,
-    pending,
-    context,
-    catalog,
-    ratings,
-    period,
-    role,
-    champion,
-    poolAll,
-    moreGames,
-    exporting,
-    tracked: new Set(directory.filter((p) => p.tracked).map((p) => p.puuid)),
-    watched,
-    championNames
-  }))
-
-const compareScreen = (
-  h: Html.H<AppMsg>,
-  _hash: string,
-  render: typeof import("./compare.ts").CompareScreen,
-  a: ApiPlayerDetail | undefined,
-  b: ApiPlayerDetail | undefined,
-  catalog: ReadonlyArray<ApiMetric>,
-  ratings: ReadonlyArray<ApiRatingInfo>,
-  showAll: boolean,
-  championNames: ChampionNames
-) => h.div.class("app-page compare").children(render(h, { a, b, catalog, ratings, showAll, championNames }) as never)
-
-const watchScreen = (
-  h: Html.H<AppMsg>,
-  list: Watchlist,
-  render: typeof import("./watch.ts").WatchScreen,
-  rows: ReadonlyArray<ApiPlayer> | null,
-  catalog: ReadonlyArray<ApiMetric>,
-  rating: string
-) => h.div.class("app-page watch fill").children(render(h, { list, players: rows, catalog, rating }))
-
 /** The sidebar entries of the pages of a section. */
-const pageItems = (section: "main" | "library", route: ReturnType<typeof parseRoute>): ReadonlyArray<SidebarItem> =>
+const pageItems = (section: "main" | "library", route: AppRoute): ReadonlyArray<SidebarItem> =>
   PAGES.filter((p) => p.section === section).map((p) => ({
     key: p.path,
     label: p.label(),
     icon: p.icon,
-    href: `#/${p.path}`,
-    active: route.name === "page" && route.path === p.path
+    href: href(AppRoute.Page({ params: { path: p.path } })),
+    active: route._tag === "Page" && route.params.path === p.path
   }))
 
-const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make({
+// ---- The component -------------------------------------------------------------------------------
+
+const AppBase = Html.component({
+  name: "App",
+  props: Schema.Struct({ route: AppRoute, watch: Schema.Any }),
+  model: Model,
+  message: Msg,
+  // The route comes back from the address; the rest is reloaded, or the cache's.
+  restore: false
+}).make({
   init: ($) => {
-    const hash = location.hash
-    const asked = parseRoute(hash).name === "scouting" ? fromHash(hash) : undefined
-    const kept = readWatchlist()
+    const route = $.props.route
+    const kept = $.props.watch as Watchlist
     const watch = startVisit(kept, Date.now())
-    const base: Model = {
-      hash,
-      lastHash: screenOf(hash),
-      error: "",
+    const search = searchOfRoute(route)
+    const model: Model = {
+      route,
+      scoutingSearch: search,
+      scoutingSeen: onScouting(route),
+      sheet: isSheet(route) ? { route, gen: 1, dirty: false } : null,
+      period: namesTable(search) ? periodOf(search) : DEFAULT_PERIOD,
       catalog: null,
-      directory: null,
-      list: null,
-      total: 0,
-      seq: 1,
-      listKey: "",
-      loadingMore: false,
-      // Decided once the ratings are known: the default rating, else the rank.
-      sort: "",
-      dir: "desc",
-      details: {},
-      shown: {},
-      contexts: {},
-      shownContext: {},
-      screens: {},
-      category: "overview",
-      filters: [],
-      query: "",
-      period: "30",
-      poolAll: false,
-      moreGames: false,
-      ratings: [],
-      champions: [],
+      ratings: null,
       championNames: EMPTY_CHAMPION_NAMES,
-      rating: "",
-      role: "",
-      champion: "",
-      showAll: false,
+      directory: null,
+      champions: [],
+      names: {},
+      failure: null,
+      attempt: 0,
       palette: "",
       menu: false,
-      exporting: false,
       watch,
       watchRows: null,
-      toast: null
+      toast: null,
+      toastSeq: 0
     }
-    const model: Model = asked === undefined ? base : { ...base, ...asked }
     return $.set(model).run(
       ...(watch === kept ? [] : [SaveWatch.make({ list: watch })]),
-      ...watchCommands(model),
-      ...loadScreenFor(model.hash, model.screens),
       LoadCatalog.make({}),
       LoadRatings.make({}),
-      LoadChampionNames.make({}),
-      championsFor(model),
-      LoadDirectory.make({ period: model.period }),
-      // A sort in the address: the list need not wait for the ratings to choose one.
-      ...(model.sort === "" ? [] : [listCommand(model, model.seq, 0)]),
-      ...loadsFor(model, true)
+      LoadChampionNames.make({})
     )
   },
-  update: {
-    Navigated: ($, { hash }) => {
-      // Back on the table, the sheet left stays as it is (hidden, see the view): its filters are reset when a sheet
-      // is opened, so that drawing it again costs nothing when it is the same one, untouched.
-      const sheet = screenOf(hash)
-      const reset: Model = {
-        ...$.model,
-        hash,
-        menu: false,
-        palette: "",
-        exporting: false,
-        error: "",
-        ...(sheet === ""
-          ? {}
-          : { lastHash: sheet, poolAll: false, moreGames: false, role: "", champion: "", showAll: false, shown: {} })
+  update: ($, msg) => {
+    const m = $.model
+    switch (msg._tag) {
+      case "ChangedRoute": {
+        const route = msg.route
+        const base: Model = { ...m, route, menu: false, palette: "", scoutingSeen: m.scoutingSeen || onScouting(route) }
+        if (route._tag === "Scouting" && namesTable(route.search)) {
+          const period = periodOf(route.search)
+          // The sheet kept behind the table was for the other period: dropped rather than drawn again, hidden.
+          return $.set({
+            ...base,
+            scoutingSearch: route.search,
+            period,
+            ...(period === m.period ? {} : { sheet: null })
+          })
+        }
+        if (onScouting(route)) {
+          // A bare `#/` (a link, the sidebar) goes back to the table as it was left, in the period on now.
+          const back = scoutingWith(m.scoutingSearch as Search, m.period)
+          return namesTable(back.search) ? $.set(base).run(replace(back)) : $.set(base)
+        }
+        return $.set(isSheet(route) ? { ...base, sheet: sheetFor(m, route) } : base)
       }
-      // An address naming a table (a link, the browser's back) sets its filters; a bare `#/` keeps those that are on.
-      const asked = parseRoute(hash).name === "scouting" ? fromHash(hash) : undefined
-      const named: Model | undefined = asked === undefined || hash === scoutingHash(reset) ? undefined : {
-        ...reset,
-        ...asked,
-        rating: asked.rating || (defaultRating(reset.ratings as ReadonlyArray<ApiRatingInfo>) ?? "")
+      case "LoadedCatalog":
+        return m.catalog === msg.catalog ? m : $.set({ ...m, catalog: msg.catalog })
+      case "LoadedRatings": {
+        const next = observed({ ...m, ratings: msg.ratings }, m.watchRows as ReadonlyArray<ApiPlayer> | null)
+        return $.set(next).run(...(next.watch === m.watch ? [] : [SaveWatch.make({ list: next.watch })]))
       }
-      const wanted: Model = named === undefined ? reset : { ...named, sort: named.sort || defaultSort(named) }
-      // Back on the table after a change made elsewhere (the period): its rows are asked for the filters that are on.
-      const relist = parseRoute(hash).name === "scouting" && wanted.list !== null &&
-        wanted.listKey !== listKey(listQuery(wanted))
-      const next = withSheets(relist ? relisted(wanted) : wanted)
-      return $.set(next).run(
-        ...loadScreenFor(next.hash, next.screens),
-        ...(relist ? [listCommand(next, next.seq, 0)] : []),
-        ...(next.period === $.model.period ? [] : [LoadDirectory.make({ period: next.period })]),
-        ...championsIfChanged(next, $.model),
-        ...urlFor(next),
-        ...loadsFor(next, true),
-        ...watchCommands(next)
-      )
-    },
-    LoadedCatalog: ($, { metrics }) => $.evolve({ catalog: metrics }),
-    LoadedDirectory: ($, { players }) => $.evolve({ directory: players }),
-    LoadedList: ($, { key, offset, players, seq, total }) => {
-      if (seq !== $.model.seq || (offset === 0 && players === $.model.list && key === $.model.listKey)) return $.model
-      const before = ($.model.list ?? []) as ReadonlyArray<ApiPlayer>
-      // A page comes twice when the kept one is shown first: it replaces its own rows, never adds them again.
-      return $.evolve({
-        list: offset === 0 ? players : [...before.slice(0, offset), ...(players as ReadonlyArray<ApiPlayer>)],
-        listKey: key,
-        total,
-        loadingMore: false
-      })
-    },
-    LoadedDetail: ($, { detail, key }) =>
-      $.model.details[key] === detail
-        ? $.model
-        : $.set(withSheets({ ...$.model, details: { ...$.model.details, [key]: detail }, error: "" })),
-    LoadedRatings: ($, { ratings }) => {
-      // The ratings are known: the table starts on the default one (the list waited for this answer).
-      // A rating named by the address stays, when it exists.
-      const all = ratings as ReadonlyArray<ApiRatingInfo>
-      const rating = all.some((r) => r.rating === $.model.rating) ? $.model.rating : defaultRating(all) ?? ""
-      const first = $.model.sort === ""
-      const next: Model = {
-        ...$.model,
-        ratings,
-        rating,
-        sort: first ? (rating === "" ? "lp" : `rating:${rating}`) : $.model.sort,
-        seq: first ? $.model.seq + 1 : $.model.seq
+      case "LoadedChampionNames":
+        return m.championNames === msg.names ? m : $.set({ ...m, championNames: msg.names })
+      case "LoadedDirectory":
+        return m.directory === msg.players ? m : $.set({ ...m, directory: msg.players })
+      case "LoadedChampions":
+        return m.champions === msg.champions ? m : $.set({ ...m, champions: msg.champions })
+      case "Failed":
+        return $.set({ ...m, failure: msg.error })
+      case "Retried":
+        return $.set({ ...m, failure: null, attempt: m.attempt + 1 }).run(LoadCatalog.make({}))
+      case "OpenedPlayer":
+        return $.run(push(playerRoute(msg.id)))
+      case "HoveredRow":
+        // What is already in the cache is not asked again (`prefetchPlayer`): the sheet is still drawn ahead.
+        return sameRoute(m.sheet?.route, playerRoute(msg.id))
+          ? m
+          : $.run(Prefetch.make({ puuid: msg.id, period: m.period }))
+      case "Prerender": {
+        // The sheet of the row the pointer rests on, its data kept: drawn now, hidden, so that the click only shows it.
+        const route = playerRoute(msg.puuid)
+        if (
+          !onScouting(m.route) || msg.period !== m.period || sameRoute(m.sheet?.route, route) || m.palette !== "" ||
+          m.menu || m.failure !== null ||
+          player(msg.puuid, { period: msg.period, role: "", champion: "" }).peek() === undefined ||
+          playerContext(msg.puuid, msg.period).peek() === undefined
+        ) return m
+        return $.set({ ...m, sheet: { route, gen: (m.sheet?.gen ?? 0) + 1, dirty: false } })
       }
-      const seen = observed(next)
-      return $.evolve({ ratings, rating: next.rating, sort: next.sort, seq: next.seq, watch: seen.watch }).run(
-        ...(first ? [listCommand(next, next.seq, 0)] : []),
-        ...(seen.watch === next.watch ? [] : [SaveWatch.make({ list: seen.watch })])
-      )
-    },
-    LoadedChampions: ($, { champions }) => $.evolve({ champions }),
-    LoadedChampionNames: ($, { names }) =>
-      $.model.championNames === names ? $.model : $.evolve({ championNames: names }),
-    LoadedContext: ($, { context, key }) => {
-      if ($.model.contexts[key] === context) return $.model
-      const [puuid = "", period] = key.split("|")
-      return $.evolve({
-        contexts: (c) => ({ ...c, [key]: context }),
-        ...(period === $.model.period ? { shownContext: (s) => ({ ...s, [puuid]: key }) } : {})
-      })
-    },
-    LoadedScreen: ($, { screen }) =>
-      $.model.screens[screen] === true
-        ? $.model
-        : $.evolve({ screens: (s) => ({ ...s, [screen]: true }) }),
-    FailedLoad: ($, { reason }) => $.evolve({ error: reason, loadingMore: false }),
-    Retried: ($) => {
-      const route = parseRoute($.model.hash)
-      const next: Model = { ...$.model, error: "" }
-      return $.evolve({ error: "" }).run(
-        ...(route.name === "scouting" ? [listCommand(next, next.seq, 0)] : []),
-        LoadCatalog.make({}),
-        LoadDirectory.make({ period: next.period }),
-        ...loadsFor(next)
-      )
-    },
-    Typed: ($, { value }) => {
-      const next = relisted({ ...$.model, query: value })
-      return $.set(next).run(listCommand(next, next.seq, 0), ...urlFor(next))
-    },
-    PickedCategory: ($, { value }) => {
-      // The sort goes back to the rank: the sorted metric may not be a column of the new category.
-      const sort = defaultSort($.model)
-      const next = relisted({ ...$.model, category: value, sort, dir: "desc" })
-      return $.set(next).run(listCommand(next, next.seq, 0), ...urlFor(next))
-    },
-    PickedRating: ($, { value }) => {
-      const next = relisted({ ...$.model, rating: value, sort: `rating:${value}`, dir: "desc" })
-      return $.set(next).run(listCommand(next, next.seq, 0), ...urlFor(next))
-    },
-    PickedPeriod: ($, { value }) => {
-      const scouting = parseRoute($.model.hash).name === "scouting"
-      // The sheet kept hidden behind the table is for the other period: dropped rather than drawn again, hidden.
-      const base: Model = { ...$.model, period: value, ...(scouting ? { lastHash: "" } : {}) }
-      const next = withSheets(scouting ? relisted(base) : base)
-      return $.set(next).run(
-        ...(scouting ? [listCommand(next, next.seq, 0)] : []),
-        LoadDirectory.make({ period: value }),
-        ...championsIfChanged(next, $.model),
-        ...urlFor(next),
-        ...loadsFor(next, true)
-      )
-    },
-    AddedFilter: ($, { value }) => {
-      const name = value.slice(0, value.indexOf("="))
-      const empty = value.endsWith("=") || value === "lp=-"
-      const filters = empty
-        ? $.model.filters.filter((x) => !x.startsWith(`${name}=`))
-        : addFilter($.model.filters, value)
-      const next = relisted({ ...$.model, filters })
-      return $.set(next).run(
-        listCommand(next, next.seq, 0),
-        ...championsIfChanged(next, $.model),
-        ...urlFor(next)
-      )
-    },
-    RemovedFilter: ($, { key }) => {
-      const next = relisted({ ...$.model, filters: $.model.filters.filter((x) => x !== key) })
-      return $.set(next).run(
-        listCommand(next, next.seq, 0),
-        ...championsIfChanged(next, $.model),
-        ...urlFor(next)
-      )
-    },
-    ClearedFilters: ($) => {
-      const next = relisted({ ...$.model, filters: [] })
-      return $.set(next).run(
-        listCommand(next, next.seq, 0),
-        ...championsIfChanged(next, $.model),
-        ...urlFor(next)
-      )
-    },
-    SortedBy: ($, { desc, key }) => {
-      const next = relisted({ ...$.model, sort: key, dir: desc ? "desc" : "asc" })
-      return $.set(next).run(listCommand(next, next.seq, 0), ...urlFor(next))
-    },
-    LoadMore: ($) => {
-      const have = (($.model.list ?? []) as ReadonlyArray<ApiPlayer>).length
-      // Not while the rows shown answer older filters: the next page would follow rows of another list.
-      const stale = $.model.listKey !== listKey(listQuery($.model))
-      if ($.model.loadingMore || $.model.list === null || stale || have >= $.model.total) return $.model
-      return $.evolve({ loadingMore: true }).run(listCommand($.model, $.model.seq, have))
-    },
-    OpenedRow: ($, { id }) => $.run(Go.make({ hash: playerHash(id) })),
-    // What is already in the cache is not asked again (`prefetchPlayer`): the sheet is still drawn ahead.
-    HoveredRow: ($, { id }) =>
-      $.model.lastHash === playerHash(id)
-        ? $.model
-        : $.run(
-          ...loadScreenFor(playerHash(id), $.model.screens),
-          Prefetch.make({ puuid: id, period: $.model.period })
-        ),
-    Prerender: ($, { period, puuid }) => {
-      // The sheet of the row the pointer rests on, its data kept: drawn now, hidden, so that the click only shows it.
-      const m = $.model
-      const hash = playerHash(puuid)
-      if (
-        parseRoute(m.hash).name !== "scouting" || period !== m.period || m.lastHash === hash || m.palette !== "" ||
-        m.menu || m.error !== ""
-      ) return m
-      const next = withSheets({
-        ...m,
-        lastHash: hash,
-        poolAll: false,
-        moreGames: false,
-        role: "",
-        champion: "",
-        showAll: false,
-        exporting: false,
-        shown: {}
-      })
-      return next.shown[puuid] === undefined || next.contexts[`${puuid}|${period}`] === undefined ? m : $.set(next)
-    },
-    ToggledPool: ($) => $.evolve({ poolAll: !$.model.poolAll }),
-    ToggledGames: ($) => $.evolve({ moreGames: !$.model.moreGames }),
-    PickedRole: ($, { value }) => {
-      const next = withSheets({ ...$.model, role: value, champion: "" })
-      return $.set(next).run(...loadsFor(next, true))
-    },
-    PickedChampion: ($, { value }) => {
-      const next = withSheets({ ...$.model, champion: value })
-      return $.set(next).run(...loadsFor(next, true))
-    },
-    ToggledAllMetrics: ($) => $.evolve({ showAll: !$.model.showAll }),
-    OpenedPalette: ($, { mode }) =>
-      $.evolve({ palette: mode, menu: false }).run(
-        ...loadScreenNamed("palette", $.model.screens),
-        ...(mode === "champion" ? [championsFor($.model)] : []),
-        ...(mode === "vs" ? loadScreenNamed("compare", $.model.screens) : [])
+      case "PickedPeriod":
+        // On the table, the period is in its address; elsewhere (a sheet) it is the application's.
+        return onScouting(m.route)
+          ? $.run(replace(scoutingWith(m.scoutingSearch as Search, msg.value)))
+          : $.set({ ...m, period: msg.value })
+      case "Named":
+        return m.names[msg.puuid] === msg.riotId ? m : $.set({ ...m, names: { ...m.names, [msg.puuid]: msg.riotId } })
+      case "TouchedSheet":
+        return m.sheet === null || m.sheet.dirty ? m : $.set({ ...m, sheet: { ...m.sheet, dirty: true } })
+      case "OpenedPalette":
+        return $.set({ ...m, palette: msg.mode, menu: false }).run(
+          Preload.make({ screen: "palette" }),
+          ...(msg.mode === "vs" || msg.mode === "a" || msg.mode === "b" ? [Preload.make({ screen: "compare" })] : [])
+        )
+      case "ClosedPalette":
+        return $.set({ ...m, palette: "" })
+      case "PickedCommand": {
+        const route = m.route
+        const id = msg.id
+        if (m.palette === "champion") {
+          // "champion:<alias>" sets the table's champion filter, "champion:" removes it: through its address.
+          const alias = id.slice("champion:".length)
+          const search = { ...(m.scoutingSearch as Search), champion: alias === "" ? undefined : alias }
+          return $.set({ ...m, palette: "" }).run(replace(scoutingWith(search, m.period)))
+        }
+        const picked = id.startsWith("player:") ? id.slice("player:".length) : ""
+        const target = id.startsWith("go:")
+          ? Option.getOrElse(AppRoute.parse(id.slice("go:".length)), () => SCOUTING)
+          : m.palette === "vs" && route._tag === "Player"
+          ? compareRoute(route.params.id, picked)
+          : m.palette === "a" && route._tag === "Compare"
+          ? compareRoute(picked, route.params.b)
+          : m.palette === "b" && route._tag === "Compare"
+          ? compareRoute(route.params.a, picked)
+          : playerRoute(picked)
+        return $.set({ ...m, palette: "" }).run(push(target))
+      }
+      case "OpenedMenu":
+        return $.set({ ...m, menu: true })
+      case "ClosedMenu":
+        return $.set({ ...m, menu: false })
+      case "ToggledWatch": {
+        const watch = toggle(m.watch as Watchlist, msg.puuid, msg.riotId, Date.now())
+        return $.set({ ...m, watch }).run(SaveWatch.make({ list: watch }))
+      }
+      case "ObservedWatch": {
+        const rows = msg.players as ReadonlyArray<ApiPlayer>
+        const next = observed({ ...m, watchRows: rows }, rows)
+        return $.set(next).run(...(next.watch === m.watch ? [] : [SaveWatch.make({ list: next.watch })]))
+      }
+      // Another tab may have changed the list: the window coming back reads it again.
+      case "FocusedWindow":
+        return $.run(ReadWatch.make({}))
+      case "LoadedWatchlist":
+        // Read from the storage: nothing to write back.
+        return JSON.stringify(msg.list) === JSON.stringify(m.watch) ? m : $.set({ ...m, watch: msg.list })
+      case "MarkedSeen": {
+        const watch = markSeen(m.watch as Watchlist)
+        return $.set({ ...m, watch }).run(SaveWatch.make({ list: watch }))
+      }
+      case "ExportedWatch":
+        return $.run(ExportWatch.make({ text: exportText(m.watch as Watchlist), filename: "pinkward-watchlist.json" }))
+      case "PickedImport":
+        return msg.file instanceof File ? $.run(ImportWatch.make({ file: msg.file })) : m
+      case "ImportedWatch": {
+        const result = importText(m.watch as Watchlist, msg.text)
+        if (result === undefined) {
+          const tt = toast(m, t("watch.importFailed"), "error")
+          return $.set(tt.model).run(tt.dismiss)
+        }
+        const tt = toast({ ...m, watch: result.list }, t("watch.imported", { n: num(result.added) }), "ok")
+        return $.set(tt.model).run(SaveWatch.make({ list: result.list }), tt.dismiss)
+      }
+      case "FailedImport": {
+        const tt = toast(m, t("watch.importFailed"), "error")
+        return $.set(tt.model).run(tt.dismiss)
+      }
+      case "ClosedToast":
+        return (m.toast as { key: string } | null)?.key === msg.key ? $.set({ ...m, toast: null }) : m
+    }
+  },
+  subscriptions: ({ model }) => {
+    const search = model.scoutingSearch as Search
+    const role = (API_ROLE as Readonly<Record<string, string>>)[(search.role ?? "").toUpperCase()] ?? ""
+    return [
+      Router.subscription(AppRoute, model.route, (route) => Msg.ChangedRoute({ route })),
+      HtmlSubscription.onDocument(
+        "keydown",
+        ({ ctrl, key, meta }) =>
+          (ctrl || meta) && key.toLowerCase() === "k" ? Msg.OpenedPalette({ mode: "go" }) : undefined,
+        { preventDefault: true }
       ),
-    ClosedPalette: ($) => $.evolve({ palette: "" }),
-    PickedCommand: ($, { id }) => {
-      const route = parseRoute($.model.hash)
-      const mode = $.model.palette
-      const picked = id.startsWith("player:") ? id.slice(7) : ""
-      const hash = id.startsWith("go:")
-        ? id.slice("go:".length)
-        : mode === "vs" && route.name === "player"
-        ? compareHash(route.id, picked)
-        : mode === "a" && route.name === "compare"
-        ? compareHash(picked, route.b)
-        : mode === "b" && route.name === "compare"
-        ? compareHash(route.a, picked)
-        : playerHash(picked)
-      // "champion:<alias>" sets the champion filter of the scouting table, "champion:" removes it.
-      const alias = id.slice("champion:".length)
-      const others = $.model.filters.filter((f) => !f.startsWith("champion="))
-      const filters = alias === "" ? others : [...others, `champion=${alias}`]
-      if (mode !== "champion") return $.evolve({ palette: "" }).run(Go.make({ hash }))
-      const next = relisted({ ...$.model, palette: "", filters })
-      return $.set(next).run(listCommand(next, next.seq, 0), ...urlFor(next))
-    },
-    OpenedMenu: ($) => $.evolve({ menu: true }),
-    ClosedMenu: ($) => $.evolve({ menu: false }),
-    OpenedExport: ($) => $.evolve({ exporting: true }),
-    ClosedExport: ($) => $.evolve({ exporting: false }),
-    ToggledWatch: ($, { puuid, riotId }) => {
-      const r = watchChanged($.model, {
-        ...$.model,
-        watch: toggle($.model.watch as Watchlist, puuid, riotId, Date.now())
-      })
-      return $.set(r.model).run(...r.commands)
-    },
-    LoadedWatch: ($, { key, players }) => {
-      if (key !== idsOf($.model.watch as Watchlist) || players === $.model.watchRows) return $.model
-      const next = observed({ ...$.model, watchRows: players })
-      return $.set(next).run(...(next.watch === $.model.watch ? [] : [SaveWatch.make({ list: next.watch })]))
-    },
-    // Another tab may have changed the list: the window coming back reads it again.
-    FocusedWindow: ($) => $.run(ReadWatch.make({})),
-    LoadedWatchlist: ($, { list }) => {
-      if (JSON.stringify(list) === JSON.stringify($.model.watch)) return $.model
-      // Read from the storage: nothing to write back.
-      const r = watchChanged($.model, { ...$.model, watch: list }, false)
-      return $.set(r.model).run(...r.commands)
-    },
-    MarkedSeen: ($) => {
-      const watch = markSeen($.model.watch as Watchlist)
-      return $.evolve({ watch }).run(SaveWatch.make({ list: watch }))
-    },
-    ExportedWatch: ($) =>
-      $.run(ExportWatch.make({ text: exportText($.model.watch as Watchlist), filename: "pinkward-watchlist.json" })),
-    PickedImport: ($, { file }) => file instanceof File ? $.run(ImportWatch.make({ file })) : $.model,
-    ImportedWatch: ($, { text }) => {
-      const result = importText($.model.watch as Watchlist, text)
-      if (result === undefined) {
-        const tt = toast(t("watch.importFailed"), "error")
-        return $.evolve({ toast: tt.toast }).run(tt.dismiss)
-      }
-      const tt = toast(t("watch.imported", { n: num(result.added) }), "ok")
-      const r = watchChanged($.model, { ...$.model, watch: result.list, toast: tt.toast })
-      return $.set(r.model).run(...r.commands, tt.dismiss)
-    },
-    FailedImport: ($) => {
-      const tt = toast(t("watch.importFailed"), "error")
-      return $.evolve({ toast: tt.toast }).run(tt.dismiss)
-    },
-    ClosedToast: ($, { key }) =>
-      ($.model.toast as { key: string } | null)?.key === key ? $.evolve({ toast: null }) : $.model,
-    Ignored: ($) => $.model
+      HtmlSubscription.onWindow("focus", () => Msg.FocusedWindow()),
+      // The players the palette and the duo links know: the most played, whatever the scouting filters.
+      Subscription.make("directory", [model.period, model.attempt], () =>
+        swr(
+          players({
+            period: model.period,
+            role: "",
+            q: "",
+            tracked: false,
+            champion: "",
+            tier: "",
+            lp_min: "",
+            lp_max: "",
+            sort: "games",
+            dir: "desc",
+            limit: 200,
+            offset: 0
+          }),
+          (page) => Msg.LoadedDirectory({ players: page.players }),
+          (error) => Msg.Failed({ error })
+        )),
+      // The champions of the picker: those played in the table's period and role, named by Community Dragon.
+      // Without the list, the picker is just empty.
+      Subscription.make("champions", [model.period, role], () =>
+        Stream.unwrap(Effect.map(championNames, (names) =>
+          swr(
+            championsPlayed(model.period, role),
+            (played) => Msg.LoadedChampions({ champions: championRefs(played, names) }),
+            () => Msg.LoadedChampions({ champions: [] })
+          ))))
+    ]
   },
-  subscriptions: () => [
-    HtmlSubscription.onDocument(
-      "keydown",
-      (
-        { ctrl, key, meta }
-      ) => ((ctrl || meta) && key.toLowerCase() === "k" ? M.OpenedPalette({ mode: "go" }) : undefined),
-      { preventDefault: true }
-    ),
-    HtmlSubscription.onWindow("focus", () => M.FocusedWindow()),
-    // `main.ts` turns `hashchange` into this event: the router has no other source.
-    HtmlSubscription.onCustomEvent(
-      "app:route",
-      ({ detail }) => (typeof detail === "string" ? M.Navigated({ hash: detail }) : undefined)
-    )
-  ],
   view: (h, model) => {
-    const route = parseRoute(model.hash)
-    if (route.name === "page" && pageAt(route.path)?.bare === true) {
-      const view = loadedPage(route.path)
+    const route = model.route
+    if (route._tag === "Page" && pageAt(route.params.path)?.bare === true) {
+      const page = pageAt(route.params.path)!
       return h.div.class("kit-shell").children(
-        view === undefined ? false : view(h),
+        pageComponent(page)(h, { key: page.path, fallback: () => NOTHING }),
         h.footer.class("app-legal").children(t("legal.riot"))
       )
     }
-    const catalog = (model.catalog ?? []) as ReadonlyArray<ApiMetric>
+    const catalogOf = model.catalog as Catalog | null
+    const ratings = model.ratings as ReadonlyArray<ApiRatingInfo> | null
+    const names = model.championNames as ChampionNames
     const directory = (model.directory ?? []) as ReadonlyArray<ApiPlayer>
-    const list = model.list as ReadonlyArray<ApiPlayer> | null
-    const shownDetail = (id: string) => {
-      const key = model.shown[id]
-      return key === undefined ? undefined : model.details[key] as ApiPlayerDetail | undefined
-    }
-    const nameOf = (id: string) => {
-      const d = shownDetail(id)
-      return d === undefined ? "…" : splitId(d.riot_id).name
-    }
     const watch = model.watch as Watchlist
+    const search = model.scoutingSearch as Search
+    const nameOf = (id: string) => {
+      const known = model.names[id] ?? player(id, { period: model.period, role: "", champion: "" }).peek()?.riot_id
+      return known === undefined ? "…" : splitId(known).name
+    }
+    const scouting = onScouting(route)
     const sections: ReadonlyArray<SidebarSection> = [
       {
         items: [
@@ -966,15 +676,15 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
             key: "scouting",
             label: t("app.scouting"),
             icon: "users",
-            href: "#/",
-            active: route.name !== "watch" && route.name !== "page"
+            href: href(SCOUTING),
+            active: route._tag !== "Watch" && route._tag !== "Page"
           },
           {
             key: "watch",
             label: t("app.watch"),
             icon: "star",
-            href: WATCH_HASH,
-            active: route.name === "watch",
+            href: href(WATCH),
+            active: route._tag === "Watch",
             ...(watch.length === 0 ? {} : { count: watch.length })
           },
           ...pageItems("main", route)
@@ -982,145 +692,151 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
       },
       { label: t("app.library"), items: pageItems("library", route) }
     ]
-    const crumbs = route.name === "scouting"
+    const crumbs = scouting
       ? [{ label: t("app.scouting") }]
-      : route.name === "watch"
+      : route._tag === "Watch"
       ? [{ label: t("app.watch") }]
-      : route.name === "page"
-      ? [{ label: pageAt(route.path)?.label() ?? "" }]
-      : route.name === "player"
-      ? [{ label: t("app.scouting"), href: "#/" }, { label: nameOf(route.id) }]
-      : [{ label: t("app.scouting"), href: "#/" }, {
-        label: t("compare.title", { a: nameOf(route.a), b: nameOf(route.b) })
+      : route._tag === "Page"
+      ? [{ label: pageAt(route.params.path)?.label() ?? "" }]
+      : route._tag === "Player"
+      ? [{ label: t("app.scouting"), href: href(SCOUTING) }, { label: nameOf(route.params.id) }]
+      : [{ label: t("app.scouting"), href: href(SCOUTING) }, {
+        label: t("compare.title", { a: nameOf(route.params.a), b: nameOf(route.params.b) })
       }]
-    const failed = model.error !== ""
-    // The rows shown answer older filters: they stay, dimmed past a delay, until the new ones arrive.
-    const stale = route.name === "scouting" && list !== null && model.listKey !== listKey(listQuery(model))
-    const onTable = route.name === "scouting" && !failed
-    // The other screen: the route's, else the last one left. Each screen keeps its own scroll area, both in the same
+    const failed = model.failure !== null
+    const onTable = scouting && !failed
+    // The other screen: the route's, else the last sheet left. Each screen keeps its own scroll area, both in the same
     // place (`App.css`): the one not shown is hidden, not removed, so going back and forth only shows it again, without
-    // building or even laying it out again. `h.lazy`: a hidden screen whose inputs do not change is not rendered.
-    const other = failed ? "error" : route.name === "scouting" ? model.lastHash : model.hash
-    const otherRoute = parseRoute(other)
+    // building or even laying it out again. A parked screen whose props do not change is not rendered again.
+    const other = failed ? undefined : scouting ? model.sheet?.route : route
+    const gen = model.sheet?.gen ?? 0
+    const active = !onTable
+    const skeleton = (className: string) => () =>
+      h.div.class(`app-page ${className}`).children(Skeleton(h, { lines: 6 }))
     const body = failed
-      ? h.div.class("app-page error").children(ErrorState(h, { message: model.error, onRetry: M.Retried() }))
-      : otherRoute.name === "player"
-      ? (() => {
-        const detail = shownDetail(otherRoute.id)
-        const player = loadedScreen("player")
-        return detail === undefined || model.catalog === null || player === undefined
-          ? h.div.class("app-page player").children(Skeleton(h, { lines: 6 }))
-          : h.lazy(
-            playerScreen,
-            otherRoute.id,
-            player.PlayerScreen,
-            detail,
-            model.details[detailKey(otherRoute.id, model.period, model.role, model.champion)] === undefined,
-            (model.contexts[`${otherRoute.id}|${model.period}`] ??
-              model.contexts[model.shownContext[otherRoute.id] ?? ""]) as PlayerContext | undefined,
-            catalog,
-            model.ratings as ReadonlyArray<ApiRatingInfo>,
-            model.period,
-            model.role,
-            model.champion,
-            model.poolAll,
-            model.moreGames,
-            model.exporting,
-            directory,
-            isWatched(watch, otherRoute.id),
-            model.championNames as ChampionNames
-          )
-      })()
-      : otherRoute.name === "watch"
-      ? (() => {
-        const watchModule = loadedScreen("watch")
-        return watchModule === undefined
-          ? h.div.class("app-page watch fill").children(Skeleton(h, { lines: 6 }))
-          : h.lazy(
-            watchScreen,
-            watch,
-            watchModule.WatchScreen,
-            model.watchRows as ReadonlyArray<ApiPlayer> | null,
-            catalog,
-            model.rating
-          )
-      })()
-      : otherRoute.name === "page"
-      ? (() => {
-        const view = loadedPage(otherRoute.path)
-        return h.div.class("app-page").children(view === undefined ? Skeleton(h, { lines: 6 }) : view(h))
-      })()
-      : otherRoute.name === "compare"
-      ? (() => {
-        const compareModule = loadedScreen("compare")
-        return compareModule === undefined
-          ? h.div.class("app-page compare").children(Skeleton(h, { lines: 6 }))
-          : h.lazy(
-            compareScreen,
-            other,
-            compareModule.CompareScreen,
-            shownDetail(otherRoute.a),
-            shownDetail(otherRoute.b),
-            catalog,
-            model.ratings as ReadonlyArray<ApiRatingInfo>,
-            model.showAll,
-            model.championNames as ChampionNames
-          )
-      })()
+      ? h.div.class("app-page error").children(
+        ErrorState(h, { message: errorText(model.failure!), onRetry: Msg.Retried() })
+      )
+      : other === undefined
+      ? false
+      : other._tag === "Player"
+      ? PlayerSheet(h, {
+        key: `${other.params.id}:${gen}`,
+        props: {
+          id: other.params.id,
+          period: model.period,
+          active,
+          catalog: catalogOf,
+          ratings: ratings ?? [],
+          championNames: names,
+          directory,
+          watched: watch.some((w) => w.puuid === other.params.id)
+        },
+        onEmit: {
+          PickedPeriod: ({ value }) => Msg.PickedPeriod({ value }),
+          ToggledWatch: ({ puuid, riotId }) => Msg.ToggledWatch({ puuid, riotId }),
+          OpenedCompare: () => Msg.OpenedPalette({ mode: "vs" }),
+          Named: ({ puuid, riotId }) => Msg.Named({ puuid, riotId }),
+          Touched: () => Msg.TouchedSheet()
+        },
+        fallback: skeleton("player")
+      })
+      : other._tag === "Compare"
+      ? ComparePage(h, {
+        key: `${other.params.a}/${other.params.b}:${gen}`,
+        props: {
+          a: other.params.a,
+          b: other.params.b,
+          period: model.period,
+          active,
+          catalog: catalogOf,
+          ratings: ratings ?? [],
+          championNames: names
+        },
+        onEmit: {
+          ChangedSide: ({ side }) => Msg.OpenedPalette({ mode: side }),
+          Named: ({ puuid, riotId }) => Msg.Named({ puuid, riotId }),
+          Touched: () => Msg.TouchedSheet()
+        },
+        fallback: skeleton("compare")
+      })
+      : other._tag === "Watch"
+      ? WatchPage(h, {
+        key: "watch",
+        props: { list: watch, catalog: catalogOf, rating: watchRating(model), active },
+        onEmit: {
+          Opened: ({ id }) => Msg.OpenedPlayer({ id }),
+          Hovered: ({ id }) => Msg.HoveredRow({ id }),
+          ToggledWatch: ({ puuid, riotId }) => Msg.ToggledWatch({ puuid, riotId }),
+          MarkedSeen: () => Msg.MarkedSeen(),
+          Exported: () => Msg.ExportedWatch(),
+          PickedImport: ({ file }) => Msg.PickedImport({ file }),
+          Observed: ({ players }) => Msg.ObservedWatch({ players })
+        },
+        fallback: skeleton("watch fill")
+      })
+      : other._tag === "Page"
+      ? h.div.class("app-page").children(
+        pageComponent(pageAt(other.params.path)!)(h, {
+          key: other.params.path,
+          fallback: () => Skeleton(h, { lines: 6 })
+        })
+      )
       : false
     const hidden = (shown: boolean) => shown ? "app-body" : "app-body parked"
     const palette = model.palette
+    const otherKey = failed ? "error" : other === undefined ? "" : href(other)
     return h.div.class("app").children(
-      Sidebar(h, { brand: "Pinkward", sections, open: model.menu, onClose: M.ClosedMenu() }),
+      Sidebar(h, { brand: "Pinkward", sections, open: model.menu, onClose: Msg.ClosedMenu() }),
       h.div.class("app-main").children(
-        Topbar(h, { onMenu: M.OpenedMenu(), crumbs }),
-        (route.name === "scouting" || list !== null) &&
-          h.main.key("scouting").class(`${hidden(onTable)} fill${stale ? " stale" : ""}`)
-            .children(
-              h.lazy(
-                scoutingScreen,
-                list,
-                model.total,
-                model.catalog as ReadonlyArray<ApiMetric> | null,
-                model.ratings as ReadonlyArray<ApiRatingInfo>,
-                model.rating,
-                model.championNames as ChampionNames,
-                model.category,
-                model.filters,
-                model.query,
-                model.period,
-                model.sort,
-                model.dir,
-                model.loadingMore,
+        Topbar(h, { onMenu: Msg.OpenedMenu(), crumbs }),
+        model.scoutingSeen &&
+          h.main.key("scouting").class(`${hidden(onTable)} fill`).onMount(Parked({ parked: !onTable })).children(
+            ScoutingPage(h, {
+              key: "scouting",
+              props: {
+                search,
+                period: model.period,
+                active: onTable,
+                catalog: catalogOf,
+                ratings,
+                championNames: names,
                 watch
-              )
-            ),
+              },
+              onEmit: {
+                Opened: ({ id }) => Msg.OpenedPlayer({ id }),
+                Hovered: ({ id }) => Msg.HoveredRow({ id }),
+                OpenedChampions: () => Msg.OpenedPalette({ mode: "champion" }),
+                ToggledWatch: ({ puuid, riotId }) => Msg.ToggledWatch({ puuid, riotId })
+              }
+            })
+          ),
         body !== false &&
-          h.main.key(`screen ${other}`).class(`${hidden(!onTable)}${otherRoute.name === "watch" ? " fill" : ""}`)
-            .children(body),
+          h.main.key(`screen ${otherKey}`).class(`${hidden(!onTable)}${other?._tag === "Watch" ? " fill" : ""}`)
+            .onMount(Parked({ parked: onTable })).children(body),
         h.footer.class("app-legal").children(t("legal.riot"))
       ),
-      (() => {
-        const paletteModule = loadedScreen("palette")
-        return palette !== "" && paletteModule !== undefined && paletteModule.CommandPalette(h, {
+      palette !== "" && CommandPalette(h, {
+        key: "palette",
+        props: {
           open: true,
           items: palette === "champion"
-            ? championItems(model.champions as ReadonlyArray<ApiChampionRef>, championFilter(model.filters) !== "")
+            ? championItems(model.champions as ReadonlyArray<ApiChampionRef>, (search.champion ?? "") !== "")
             : [...(palette === "go" ? SCREEN_ITEMS() : []), ...playerItems(directory)],
           placeholder: palette === "champion"
             ? t("scouting.champion.placeholder")
             : palette === "go"
             ? t("palette.placeholder")
-            : t("compare.pick"),
-          onPick: (id) => M.PickedCommand({ id }),
-          onClose: M.ClosedPalette()
-        })
-      })(),
+            : t("compare.pick")
+        },
+        onEmit: { Picked: ({ id }) => Msg.PickedCommand({ id }), RequestedClose: () => Msg.ClosedPalette() },
+        fallback: () => NOTHING
+      }),
       Toasts(
         h,
         model.toast === null ? [] : [{
           ...(model.toast as { key: string; text: string; tone: "ok" | "error" }),
-          onClose: M.ClosedToast({ key: (model.toast as { key: string }).key })
+          onClose: Msg.ClosedToast({ key: (model.toast as { key: string }).key })
         }]
       )
     )
@@ -1130,19 +846,11 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
 export const App = AppBase.pipe(
   Component.provide(
     Layer.mergeAll(
-      Go.layer,
       LoadCatalog.layer,
       LoadRatings.layer,
-      LoadScreen.layer,
       LoadChampionNames.layer,
-      LoadChampions.layer,
-      ReplaceUrl.layer,
-      LoadDirectory.layer,
-      LoadList.layer,
-      LoadDetail.layer,
-      LoadContext.layer,
       Prefetch.layer,
-      LoadWatch.layer,
+      Preload.layer,
       SaveWatch.layer,
       ReadWatch.layer,
       ExportWatch.layer,
@@ -1151,4 +859,9 @@ export const App = AppBase.pipe(
     )
   )
 )
-export type { AppMsg }
+
+/** The application's initial props: the address's route, and the watchlist kept in this browser. */
+export const appProps = Effect.all({
+  route: Router.currentRoute(AppRoute),
+  watch: WatchStore.use((s) => s.read)
+})

@@ -11,21 +11,25 @@
     "e2e": "npm run build && node scripts/e2e.mjs",
     "captures": "node scripts/captures.mjs",
     "fmt": "dprint fmt",
-    "fmt:check": "dprint check"
+    "fmt:check": "dprint check",
+    "test": "vitest run",
+    "perf": "node scripts/perf.mjs"
   },
   "dependencies": {
     "@effect/ui": "file:vendor/effect-ui-87a704b.tgz",
     "@effect/ui-kit": "file:vendor/effect-ui-kit-87a704b.tgz",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource-variable/inter": "^5.2.8",
-    "effect": "^4.1.6"
+    "effect": "^4.2.1"
   },
   "devDependencies": {
+    "@effect/vitest": "^4.2.1",
     "@types/node": "^24.19.1",
+    "dprint": "^0.50.0",
     "playwright": "1.58.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0",
-    "dprint": "^0.50.0"
+    "vitest": "^5.1.2"
   },
   "imports": {
     "#ui": "./src/ui/index.ts"

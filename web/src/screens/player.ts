@@ -1,11 +1,19 @@
 // Player sheet: "how good is this player, and at what?" One page read from top to bottom, no tabs:
 // the key figures, one filter bar (role, champion, period) that drives everything, the profile and its short
 // reading, the champions, every metric, then the form (last games, duos, LP). Each row has blocks of the same height.
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
-import type { ApiMetric, ApiPlayerDetail, ApiRatingInfo, ChampionNames, PlayerContext } from "../data/api.ts"
-import { championDisplayName, PERIODS } from "../data/api.ts"
-import { categoryIds, categoryLabel } from "../data/categories.ts"
+import { Subscription, UiSchema, type View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import type {
+  ApiCategory,
+  ApiMetric,
+  ApiPlayerDetail,
+  ApiRatingInfo,
+  Catalog,
+  ChampionNames,
+  PlayerContext
+} from "../data/api.ts"
+import { championDisplayName, PERIODS, player, playerContext, swr } from "../data/api.ts"
 import {
   defaultRating,
   entriesOf,
@@ -23,6 +31,7 @@ import {
   toTier,
   valueText
 } from "../data/derive.ts"
+import { ApiError, errorText } from "../data/errors.ts"
 import { date, num, t } from "../i18n/index.ts"
 import {
   Button,
@@ -30,6 +39,7 @@ import {
   ContextFooter,
   Dialog,
   EmptyState,
+  ErrorState,
   ExportPngButton,
   isTopTier,
   KDA,
@@ -53,6 +63,7 @@ import {
   Select,
   ShareCard,
   type ShareCardPlayer,
+  Skeleton,
   Split,
   Stat,
   StatTile,
@@ -61,8 +72,25 @@ import {
   Text,
   WinLoss
 } from "../ui/index.ts"
-import { type AppMsg, M, playerHash } from "./msg.ts"
 import { RatingTiles } from "./rating.ts"
+import { href, playerRoute } from "./routes.ts"
+
+const Msg = UiSchema.TaggedEnum({
+  LoadedDetail: { key: Schema.String, detail: Schema.Any },
+  LoadedContext: { key: Schema.String, context: Schema.Any },
+  Failed: { error: ApiError },
+  Retried: {},
+  PickedRole: { value: Schema.String },
+  PickedChampion: { value: Schema.String },
+  PickedPeriod: { value: Schema.String },
+  ToggledPool: {},
+  ToggledGames: {},
+  ToggledWatch: { puuid: Schema.String, riotId: Schema.String },
+  OpenedCompare: {},
+  OpenedExport: {},
+  ClosedExport: {}
+})
+type Msg = typeof Msg.Type
 
 /** Strengths and weaknesses of "In brief". */
 const BRIEF = 5
@@ -115,7 +143,7 @@ const lpPoints = (c: PlayerContext): ReadonlyArray<LpPoint> => {
 
 const rankAt = (p: LpPoint) => `${rankLabel(toTier(p.tier), toDivision({ tier: p.tier, rank: p.rank }))} ${num(p.lp)}`
 
-const champion = (h: Html.H<AppMsg>, id: number, riotName: string, names: ChampionNames) => {
+const champion = (h: Html.H<Msg>, id: number, riotName: string, names: ChampionNames) => {
   const name = championDisplayName(riotName, names, id)
   return h.span.class("ui-player").children(
     ChampionIcon(h, { id, name, size: 20 }),
@@ -125,7 +153,7 @@ const champion = (h: Html.H<AppMsg>, id: number, riotName: string, names: Champi
 
 // ---- The key figures -----------------------------------------------------------------------------
 
-const Tiles = (h: Html.H<AppMsg>, o: {
+const Tiles = (h: Html.H<Msg>, o: {
   readonly d: ApiPlayerDetail
   readonly champion: string
   readonly period: string
@@ -162,7 +190,7 @@ const Tiles = (h: Html.H<AppMsg>, o: {
 
 // ---- The filter bar ------------------------------------------------------------------------------
 
-const Filters = (h: Html.H<AppMsg>, o: {
+const Filters = (h: Html.H<Msg>, o: {
   readonly d: ApiPlayerDetail
   readonly role: Role
   readonly champion: string
@@ -176,7 +204,7 @@ const Filters = (h: Html.H<AppMsg>, o: {
       size: "sm",
       value: o.role,
       options: roles.map((r) => ({ value: r, label: roleLabel(r) })),
-      onPick: (value) => M.PickedRole({ value })
+      onPick: (value) => Msg.PickedRole({ value })
     }),
     Select(h, {
       key: "champion-filter",
@@ -191,31 +219,32 @@ const Filters = (h: Html.H<AppMsg>, o: {
           hint: t("player.games", { n: num(c.games) })
         }))
       ],
-      onPick: (value) => M.PickedChampion({ value })
+      onPick: (value) => Msg.PickedChampion({ value })
     }),
     Segmented(h, {
       label: t("scouting.period"),
       size: "sm",
       value: o.period,
       options: PERIODS.map((p) => ({ value: p, label: t("scouting.period.n", { n: p }) })),
-      onPick: (value) => M.PickedPeriod({ value })
+      onPick: (value) => Msg.PickedPeriod({ value })
     })
   )
 }
 
 // ---- The profile ---------------------------------------------------------------------------------
 
-const briefBar = (h: Html.H<AppMsg>, x: ReturnType<typeof ranked>[number]) =>
+const briefBar = (h: Html.H<Msg>, x: ReturnType<typeof ranked>[number]) =>
   PercentileBar(h, { label: x.e.m.label, value: x.pct, detail: valueText(x.e.s.avg_value, x.e.m.unit) }).key(
     x.e.m.metric
   )
 
-const Pizza = (h: Html.H<AppMsg>, o: {
+const Pizza = (h: Html.H<Msg>, o: {
   readonly name: string
   readonly entries: ReturnType<typeof entriesOf>
+  readonly categories: ReadonlyArray<ApiCategory>
   readonly key: string
 }) => {
-  const series = overviewSeries(o.name, o.entries)
+  const series = overviewSeries(o.name, o.entries, o.categories)
   return Panel(h, {
     title: t("player.keyMetrics"),
     children: [
@@ -231,7 +260,7 @@ const Pizza = (h: Html.H<AppMsg>, o: {
 }
 
 /** The best and the worst metrics, as percentile bars. */
-const InBrief = (h: Html.H<AppMsg>, entries: ReturnType<typeof entriesOf>) => {
+const InBrief = (h: Html.H<Msg>, entries: ReturnType<typeof entriesOf>) => {
   const all = ranked(entries)
   const n = Math.min(BRIEF, Math.floor(all.length / 2))
   return Panel(h, {
@@ -256,22 +285,23 @@ const InBrief = (h: Html.H<AppMsg>, entries: ReturnType<typeof entriesOf>) => {
 // ---- The champions -------------------------------------------------------------------------------
 
 /** The flagship metrics shown for every champion: one per category, the first of the catalog. */
-const poolMetrics = (catalog: ReadonlyArray<ApiMetric>) =>
-  categoryIds().flatMap((c) =>
-    catalog.filter((m) => m.featured && m.category === c && m.direction !== "none").slice(0, 1)
+const poolMetrics = (catalog: ReadonlyArray<ApiMetric>, categories: ReadonlyArray<ApiCategory>) =>
+  categories.flatMap((c) =>
+    catalog.filter((m) => m.featured && m.category === c.id && m.direction !== "none").slice(0, 1)
   )
     .slice(0, POOL_METRICS)
 
-const Champions = (h: Html.H<AppMsg>, o: {
+const Champions = (h: Html.H<Msg>, o: {
   readonly d: ApiPlayerDetail
   readonly context: PlayerContext | undefined
   readonly catalog: ReadonlyArray<ApiMetric>
+  readonly categories: ReadonlyArray<ApiCategory>
   readonly champion: string
   readonly all: boolean
   readonly ratings: ReadonlyArray<ApiRatingInfo>
   readonly championNames: ChampionNames
 }) => {
-  const metrics = poolMetrics(o.catalog)
+  const metrics = poolMetrics(o.catalog, o.categories)
   const winrates = new Map((o.context?.champions ?? []).map((c) => [c.champion_id, c.winrate]))
   const name = defaultRating(o.ratings)
   const rated = new Map(
@@ -312,7 +342,7 @@ const Champions = (h: Html.H<AppMsg>, o: {
             return {
               key: String(c.champion_id),
               // A line applies the champion filter (and a second click removes it).
-              onPick: M.PickedChampion({ value: o.champion === c.champion_name ? "" : c.champion_name }),
+              onPick: Msg.PickedChampion({ value: o.champion === c.champion_name ? "" : c.champion_name }),
               active: o.champion === c.champion_name,
               cells: [
                 champion(h, c.champion_id, c.champion_name, o.championNames),
@@ -332,24 +362,28 @@ const Champions = (h: Html.H<AppMsg>, o: {
         list.length > POOL_ROWS && Button(h, {
           size: "sm",
           label: o.all ? t("player.showFewer") : t("player.showAll", { n: list.length })
-        }).on("click", M.ToggledPool())
+        }).on("click", Msg.ToggledPool())
       ]
   })
 }
 
 // ---- All the metrics -----------------------------------------------------------------------------
 
-const AllMetrics = (h: Html.H<AppMsg>, entries: ReturnType<typeof entriesOf>) =>
+const AllMetrics = (
+  h: Html.H<Msg>,
+  entries: ReturnType<typeof entriesOf>,
+  categories: ReadonlyArray<ApiCategory>
+) =>
   Panel(h, {
     title: t("player.allMetrics"),
     children: [MetricGrid(h, {
       label: t("player.allMetrics"),
       columns: { value: t("player.col.value"), pct: t("player.col.percentile"), games: t("player.col.games") },
-      groups: categoryIds().flatMap((c) => {
-        const es = entries.filter((e) => e.m.category === c)
+      groups: categories.flatMap((c) => {
+        const es = entries.filter((e) => e.m.category === c.id)
         return es.length === 0 ? [] : [{
-          key: c,
-          label: categoryLabel(c),
+          key: c.id,
+          label: c.label,
           rows: es.map((e) => ({
             key: e.m.metric,
             label: shortOf(e.m),
@@ -368,7 +402,7 @@ const AllMetrics = (h: Html.H<AppMsg>, entries: ReturnType<typeof entriesOf>) =>
 // ---- The form ------------------------------------------------------------------------------------
 
 const Duos = (
-  h: Html.H<AppMsg>,
+  h: Html.H<Msg>,
   o: { readonly context: PlayerContext; readonly tracked: ReadonlySet<string> }
 ) =>
   Panel(h, {
@@ -392,13 +426,13 @@ const Duos = (
             num(x.games),
             `${num(x.winrate * 100)}%`
           ],
-          ...(o.tracked.has(x.puuid) ? { href: playerHash(x.puuid) } : {})
+          ...(o.tracked.has(x.puuid) ? { href: href(playerRoute(x.puuid)) } : {})
         }
       })
     })]
   })
 
-const Lp = (h: Html.H<AppMsg>, o: {
+const Lp = (h: Html.H<Msg>, o: {
   readonly points: ReadonlyArray<LpPoint>
   readonly period: string
 }) => {
@@ -435,12 +469,12 @@ const Lp = (h: Html.H<AppMsg>, o: {
   })
 }
 
-const lpDelta = (h: Html.H<AppMsg>, v: number | null | undefined) =>
+const lpDelta = (h: Html.H<Msg>, v: number | null | undefined) =>
   v === null || v === undefined
     ? h.span.class("mono pl-lp-cell").children("–")
     : h.span.class(`mono pl-lp-cell ${v >= 0 ? "up" : "down"}`).children(`${v > 0 ? "+" : ""}${num(v)}`)
 
-const Recent = (h: Html.H<AppMsg>, d: ApiPlayerDetail, more: boolean, championNames: ChampionNames) => {
+const Recent = (h: Html.H<Msg>, d: ApiPlayerDetail, more: boolean, championNames: ChampionNames) => {
   const withLp = d.recent_games.some((g) => g.lp_delta !== null && g.lp_delta !== undefined)
   return Panel(h, {
     title: t("player.recent", { wins: d.recent_games.filter((g) => g.win).length, n: d.recent_games.length }),
@@ -470,13 +504,13 @@ const Recent = (h: Html.H<AppMsg>, d: ApiPlayerDetail, more: boolean, championNa
         d.recent_games.length > GAMES && Button(h, {
           size: "sm",
           label: more ? t("player.showFewer") : t("player.showMore")
-        }).on("click", M.ToggledGames())
+        }).on("click", Msg.ToggledGames())
       ]
   })
 }
 
 /** Last games on the left; duos then LP on the right. With neither, the games take the whole width. */
-const Form = (h: Html.H<AppMsg>, o: {
+const Form = (h: Html.H<Msg>, o: {
   readonly d: ApiPlayerDetail
   readonly context: PlayerContext | undefined
   readonly tracked: ReadonlySet<string>
@@ -506,6 +540,8 @@ export interface PlayerProps {
   readonly pending: boolean
   readonly context: PlayerContext | undefined
   readonly catalog: ReadonlyArray<ApiMetric>
+  /** The metric categories, in display order. */
+  readonly categories: ReadonlyArray<ApiCategory>
   readonly ratings: ReadonlyArray<ApiRatingInfo>
   readonly period: string
   readonly role: string
@@ -521,7 +557,7 @@ export interface PlayerProps {
 
 /** What every block of the sheet receives. */
 export interface Sheet {
-  readonly h: Html.H<AppMsg>
+  readonly h: Html.H<Msg>
   readonly o: PlayerProps
   readonly d: ApiPlayerDetail
   /** The role shown (the filter's, else the player's main role). */
@@ -538,7 +574,7 @@ export interface Sheet {
  * block is a function of the `Sheet` (see `docs/GUIDE.md`, "Change the screens").
  */
 export const PLAYER_BLOCKS: ReadonlyArray<
-  { readonly key: string; readonly view: (s: Sheet) => View.Children<AppMsg, never>[number] }
+  { readonly key: string; readonly view: (s: Sheet) => View.Children<Msg, never>[number] }
 > = [
   {
     key: "tiles",
@@ -561,7 +597,12 @@ export const PLAYER_BLOCKS: ReadonlyArray<
     key: "profile",
     view: ({ d, entries, full, h, o, role }) =>
       Split(h, { weight: "even" }).children(
-        Pizza(h, { name: full, entries, key: `${d.puuid}-${role}-${o.champion}-${o.period}` }),
+        Pizza(h, {
+          name: full,
+          entries,
+          categories: o.categories,
+          key: `${d.puuid}-${role}-${o.champion}-${o.period}`
+        }),
         InBrief(h, entries)
       )
   },
@@ -572,13 +613,14 @@ export const PLAYER_BLOCKS: ReadonlyArray<
         d,
         context: o.context,
         catalog: o.catalog,
+        categories: o.categories,
         champion: o.champion,
         all: o.poolAll,
         ratings: o.ratings,
         championNames: o.championNames
       })
   },
-  { key: "metrics", view: ({ entries, h }) => AllMetrics(h, entries) },
+  { key: "metrics", view: ({ entries, h, o }) => AllMetrics(h, entries, o.categories) },
   {
     key: "form",
     view: ({ d, h, o }) =>
@@ -593,7 +635,7 @@ export const PLAYER_BLOCKS: ReadonlyArray<
   }
 ]
 
-export const PlayerScreen = (h: Html.H<AppMsg>, o: PlayerProps) => {
+const PlayerScreen = (h: Html.H<Msg>, o: PlayerProps) => {
   const d = o.detail
   const role = roleOf(d, o.role)
   const p = profileOf(d, role)
@@ -615,12 +657,12 @@ export const PlayerScreen = (h: Html.H<AppMsg>, o: PlayerProps) => {
             label: o.watched ? t("player.watching") : t("player.watch"),
             pressed: o.watched,
             className: "pl-watch"
-          }).on("click", M.ToggledWatch({ puuid: d.puuid, riotId: d.riot_id })),
+          }).on("click", Msg.ToggledWatch({ puuid: d.puuid, riotId: d.riot_id })),
           Button(h, { variant: "primary", icon: "compare", label: t("player.compare") }).on(
             "click",
-            M.OpenedPalette({ mode: "vs" })
+            Msg.OpenedCompare()
           ),
-          Button(h, { icon: "download", label: t("player.export") }).on("click", M.OpenedExport())
+          Button(h, { icon: "download", label: t("player.export") }).on("click", Msg.OpenedExport())
         )
       ),
       ...PLAYER_BLOCKS.map((block) => block.view(sheet))
@@ -629,7 +671,7 @@ export const PlayerScreen = (h: Html.H<AppMsg>, o: PlayerProps) => {
       key: "export",
       open: o.exporting,
       title: t("player.export.title"),
-      onClose: M.ClosedExport(),
+      onClose: Msg.ClosedExport(),
       children: () => [
         h.div.class("app-card").children(ShareCard(h, {
           id: "player-card",
@@ -637,7 +679,7 @@ export const PlayerScreen = (h: Html.H<AppMsg>, o: PlayerProps) => {
           label: t("player.card.label", { name: p.name }),
           header: PlayerHeader(p.card),
           footer: ContextFooter(roleLabel(role)),
-          body: (box) => pizzaSvg(h, { series: overviewSeries(full, entries), id: "pzc" }, noHover, box)
+          body: (box) => pizzaSvg(h, { series: overviewSeries(full, entries, o.categories), id: "pzc" }, noHover, box)
         })),
         ExportPngButton(h, {
           key: "export-player",
@@ -647,3 +689,238 @@ export const PlayerScreen = (h: Html.H<AppMsg>, o: PlayerProps) => {
     })
   ]
 }
+
+// ---- The component -------------------------------------------------------------------------------
+
+const Events = UiSchema.TaggedEnum({
+  PickedPeriod: { value: Schema.String },
+  ToggledWatch: { puuid: Schema.String, riotId: Schema.String },
+  OpenedCompare: {},
+  /** The player's Riot ID, once the sheet has it (the breadcrumb). */
+  Named: { puuid: Schema.String, riotId: Schema.String },
+  /** The sheet left its first state (a filter, a list unfolded): opening it again starts afresh. */
+  Touched: {}
+})
+
+const Props = Schema.Struct({
+  id: Schema.String,
+  period: Schema.String,
+  /** On screen: it loads only then (else it is parked or drawn ahead, see `App.ts`). */
+  active: Schema.Boolean,
+  catalog: Schema.Any,
+  ratings: Schema.Any,
+  championNames: Schema.Any,
+  /** The most played players: the duos among them are links. */
+  directory: Schema.Any,
+  watched: Schema.Boolean
+})
+type Props = {
+  readonly id: string
+  readonly period: string
+  readonly active: boolean
+  readonly catalog: Catalog | null
+  readonly ratings: ReadonlyArray<ApiRatingInfo>
+  readonly championNames: ChampionNames
+  readonly directory: ReadonlyArray<{ readonly puuid: string; readonly tracked: boolean }>
+  readonly watched: boolean
+}
+
+const Model = Schema.Struct({
+  role: Schema.String,
+  champion: Schema.String,
+  poolAll: Schema.Boolean,
+  moreGames: Schema.Boolean,
+  exporting: Schema.Boolean,
+  /** The last sheet and context loaded, and what they answer for: they stay (dimmed) while the next one loads. */
+  detail: Schema.Any,
+  detailKey: Schema.String,
+  context: Schema.Any,
+  contextKey: Schema.String,
+  error: Schema.NullOr(ApiError),
+  attempt: Schema.Number
+})
+type Model = typeof Model.Type
+
+const query = (p: Props, m: { readonly role: string; readonly champion: string }) => ({
+  period: p.period,
+  role: m.role,
+  champion: m.champion
+})
+const detailKeyOf = (p: Props, m: { readonly role: string; readonly champion: string }) =>
+  `${p.id}|${p.period}|${m.role}|${m.champion}`
+
+const trackedCache = new WeakMap<object, ReadonlySet<string>>()
+const trackedOf = (directory: Props["directory"]) => {
+  let set = trackedCache.get(directory)
+  if (set === undefined) {
+    trackedCache.set(
+      directory,
+      set = new Set(directory.filter((p) => p.tracked).map((p) => p.puuid))
+    )
+  }
+  return set
+}
+
+// The sheet as `h.lazy` builds it: from its inputs only, so that a parked sheet whose inputs did not change is neither
+// built nor patched.
+const sheetView = (
+  h: Html.H<Msg>,
+  render: typeof PlayerScreen,
+  detail: ApiPlayerDetail,
+  pending: boolean,
+  context: PlayerContext | undefined,
+  catalog: Catalog,
+  ratings: ReadonlyArray<ApiRatingInfo>,
+  period: string,
+  role: string,
+  champion: string,
+  poolAll: boolean,
+  moreGames: boolean,
+  exporting: boolean,
+  tracked: ReadonlySet<string>,
+  watched: boolean,
+  championNames: ChampionNames
+) =>
+  h.div.class("app-page player").children(render(h, {
+    detail,
+    pending,
+    context,
+    catalog: catalog.metrics,
+    categories: catalog.categories,
+    ratings,
+    period,
+    role,
+    champion,
+    poolAll,
+    moreGames,
+    exporting,
+    tracked,
+    watched,
+    championNames
+  }))
+
+const PlayerBase = Html.component({
+  name: "PlayerSheet",
+  props: Props,
+  model: Model,
+  message: Msg,
+  events: Events,
+  // The sheet comes from the cache: nothing worth writing in the browser's history.
+  restore: false
+}).make({
+  init: ($) => {
+    const p = $.props as Props
+    const fresh = { role: "", champion: "" }
+    // A sheet already in the cache (drawn ahead, or seen before) shows at once.
+    const detail = player(p.id, query(p, fresh)).peek()
+    const context = playerContext(p.id, p.period).peek()
+    return {
+      ...fresh,
+      poolAll: false,
+      moreGames: false,
+      exporting: false,
+      detail: detail ?? null,
+      detailKey: detail === undefined ? "" : detailKeyOf(p, fresh),
+      context: context ?? null,
+      contextKey: context === undefined ? "" : `${p.id}|${p.period}`,
+      error: null,
+      attempt: 0
+    }
+  },
+  update: ($, msg) => {
+    const p = $.props as Props
+    const m = $.model
+    const touched = Events.Touched()
+    switch (msg._tag) {
+      case "LoadedDetail":
+        return msg.key !== detailKeyOf(p, m) || (m.detail === msg.detail && m.detailKey === msg.key)
+          ? m
+          : $.set({ ...m, detail: msg.detail, detailKey: msg.key, error: null }).emit(
+            Events.Named({ puuid: p.id, riotId: (msg.detail as ApiPlayerDetail).riot_id })
+          )
+      case "LoadedContext":
+        return msg.key !== `${p.id}|${p.period}` || m.context === msg.context
+          ? m
+          : $.set({ ...m, context: msg.context, contextKey: msg.key })
+      case "Failed":
+        return $.set({ ...m, error: msg.error })
+      case "Retried":
+        return $.set({ ...m, error: null, attempt: m.attempt + 1 })
+      case "PickedRole":
+        return $.set({ ...m, role: msg.value, champion: "" }).emit(touched)
+      case "PickedChampion":
+        return $.set({ ...m, champion: msg.value }).emit(touched)
+      case "PickedPeriod":
+        return $.emit(Events.PickedPeriod({ value: msg.value }))
+      case "ToggledPool":
+        return $.set({ ...m, poolAll: !m.poolAll }).emit(touched)
+      case "ToggledGames":
+        return $.set({ ...m, moreGames: !m.moreGames }).emit(touched)
+      case "ToggledWatch":
+        return $.emit(Events.ToggledWatch({ puuid: msg.puuid, riotId: msg.riotId }))
+      case "OpenedCompare":
+        return $.emit(Events.OpenedCompare())
+      case "OpenedExport":
+        return $.set({ ...m, exporting: true }).emit(touched)
+      case "ClosedExport":
+        return $.set({ ...m, exporting: false })
+    }
+  },
+  subscriptions: ({ model, props }) => {
+    const p = props as Props
+    if (!p.active) return []
+    const key = detailKeyOf(p, model)
+    const failed = (error: ApiError) => Msg.Failed({ error })
+    // Asked behind what is shown (stale-while-revalidate): the kept answer, then the server's when it changed.
+    return [
+      Subscription.make(
+        "detail",
+        [key, model.attempt],
+        () => swr(player(p.id, query(p, model)), (detail) => Msg.LoadedDetail({ key, detail }), failed)
+      ),
+      Subscription.make("context", [p.id, p.period, model.attempt], () =>
+        swr(
+          playerContext(p.id, p.period),
+          (context) => Msg.LoadedContext({ key: `${p.id}|${p.period}`, context }),
+          failed
+        ))
+    ]
+  },
+  view: (h, m) => {
+    const p = h.props as Props
+    if (m.error !== null) {
+      return h.div.class("app-page error").children(
+        ErrorState(h, { message: errorText(m.error), onRetry: Msg.Retried() })
+      )
+    }
+    const key = detailKeyOf(p, m)
+    const current = (m.detailKey === key ? m.detail : null) as ApiPlayerDetail | null ??
+      player(p.id, query(p, m)).peek()
+    // The sheet for the filters on has not arrived: the last one of this player stays, dimmed.
+    const detail = current ?? (m.detail as ApiPlayerDetail | null)
+    const context = (m.contextKey === `${p.id}|${p.period}` ? m.context : null) as PlayerContext | null ??
+      playerContext(p.id, p.period).peek() ?? (m.context as PlayerContext | null)
+    return detail === null || detail === undefined || p.catalog === null
+      ? h.div.class("app-page player").children(Skeleton(h, { lines: 6 }))
+      : h.lazy(
+        sheetView,
+        PlayerScreen,
+        detail,
+        current === undefined,
+        context ?? undefined,
+        p.catalog,
+        p.ratings,
+        p.period,
+        m.role,
+        m.champion,
+        m.poolAll,
+        m.moreGames,
+        m.exporting,
+        trackedOf(p.directory),
+        p.watched,
+        p.championNames
+      )
+  }
+})
+
+export const PlayerSheet = PlayerBase

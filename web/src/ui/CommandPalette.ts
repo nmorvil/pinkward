@@ -51,7 +51,8 @@ const resultsOf = (items: ReadonlyArray<CommandItem>, query: string) => {
   return found.slice(0, MAX)
 }
 
-const Base = Html.component({
+/** The palette as a component (`App.ts` loads it on first use with `Component.lazy`). */
+export const CommandPaletteComponent = Html.component({
   name: "CommandPalette",
   props: Props,
   model: Schema.Struct({ query: Schema.String, index: Schema.Number }),
@@ -149,7 +150,7 @@ export const CommandPalette = <M>(h: Html.H<M>, o: {
   readonly onPick: (id: string) => M
   readonly onClose: M
 }) =>
-  Base(h, {
+  CommandPaletteComponent(h, {
     props: { open: o.open, items: o.items, ...(o.placeholder === undefined ? {} : { placeholder: o.placeholder }) },
     onEmit: { Picked: ({ id }) => o.onPick(id), RequestedClose: () => o.onClose }
   })

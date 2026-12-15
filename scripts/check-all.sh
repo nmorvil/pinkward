@@ -26,8 +26,9 @@ bin="$target_dir/release/pinkward"
 echo "== perf-check"
 PINKWARD_BIN="$bin" "$root/scripts/perf-check.sh"
 
-echo "== web e2e"
+echo "== web unit tests and e2e"
 (cd web && { [ -d node_modules ] || npm install --no-audit --no-fund; })
+(cd web && npm test)
 (cd web && npm run e2e)
 
 echo "all checks passed"

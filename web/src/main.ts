@@ -1,23 +1,38 @@
+// The entry module: mounts the application with the platform layers (the router on the address's fragment, the API,
+// the watchlist's storage). Everything else is provided by the components that use it.
 import "./design/base.css"
 import "./ui/Surface.css"
 import "./i18n/boot.ts"
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost, BrowserRouter } from "@effect/ui/html"
 import { Effect, Layer } from "effect"
-import { App } from "./screens/App.ts"
-
-// The router reads the address hash: every change reaches the app as a document event.
-addEventListener("hashchange", () => document.dispatchEvent(new CustomEvent("app:route", { detail: location.hash })))
+import { ApiLive } from "./data/api.ts"
+import { WatchStoreLive } from "./data/watch.ts"
+import { App, appProps } from "./screens/App.ts"
+import { AppRoute } from "./screens/routes.ts"
 
 // The fonts come in subsets by script (`unicode-range`): a subset is fetched the first time a text needs it (a player
 // name in Greek or Cyrillic), and the whole page is laid out again when it arrives, in the middle of a click. Every
 // subset is fetched once the page is idle instead: one character of each.
-const SUBSETS = "\u0141\u01a1\u03b1\u1f00\u0436\u0463\u2500"
-const preloadFonts = () => {
-  for (const family of ["Inter Variable", "Geist Mono Variable"]) void document.fonts.load(`1em "${family}"`, SUBSETS)
-}
-if (typeof requestIdleCallback === "function") requestIdleCallback(preloadFonts, { timeout: 3000 })
-else setTimeout(preloadFonts, 1000)
+const SUBSETS = "Łơαἀжѣ─"
+const FontSubsets = Layer.effectDiscard(Effect.sync(() => {
+  const load = () => {
+    for (const family of ["Inter Variable", "Geist Mono Variable"]) void document.fonts.load(`1em "${family}"`, SUBSETS)
+  }
+  if (typeof requestIdleCallback === "function") requestIdleCallback(load, { timeout: 3000 })
+  else setTimeout(load, 1000)
+}))
 
-const Main = BrowserHost.mount(App, {}, document.getElementById("root")!)
+// `?mock=1`: the bundled snapshot answers instead of the server (its code loads only then).
+const ApiLayer = new URLSearchParams(location.search).get("mock") === "1"
+  ? Layer.unwrap(Effect.promise(() => import("./data/mock.ts")).pipe(Effect.map((m) => m.ApiMock)))
+  : ApiLive
+
+// The screens keep their own scroll areas and focus: the router only follows the address (`#/player/<puuid>`).
+const RouterLayer = BrowserRouter.layerHash({ routes: AppRoute, scroll: false, focus: false, announce: false })
+
+const Main = BrowserHost.mount(App, appProps, document.getElementById("root")!).pipe(
+  Layer.provide(Layer.mergeAll(RouterLayer, ApiLayer, WatchStoreLive)),
+  Layer.merge(FontSubsets)
+)
 
 Layer.launch(Main).pipe(Effect.runFork)
