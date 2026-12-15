@@ -88,9 +88,9 @@ import {
   WinLossStrip
 } from "../ui/index.ts"
 import { cardPlayer, csSwarm, damageSwarm, midReference, profile, RADAR6, RADAR8, subset } from "./charts.ts"
-import { chartsTwoD } from "./Charts2.ts"
 import { scoutingColumns } from "./columns.ts"
 import { makePlayers, type Player, POOLS, referenceValues } from "./data.ts"
+import { chartsTwoD } from "./PlaneCharts.ts"
 import "./Kit.css"
 
 const Msg = UiSchema.TaggedEnum({
@@ -913,7 +913,7 @@ export const Kit = Html.component({
               columns: { value: t("player.col.value"), pct: t("player.col.percentile"), games: t("player.col.games") },
               groups: [{
                 key: "lane",
-                label: t("cat.lane"),
+                label: t("kit.cat.lane"),
                 rows: [
                   {
                     key: "a",
@@ -929,7 +929,7 @@ export const Kit = Html.component({
                 ]
               }, {
                 key: "combat",
-                label: t("cat.combat"),
+                label: t("kit.cat.combat"),
                 rows: [{ key: "d", label: "KP", title: t("kit.pct.cs10"), value: "61%", pct: 12, games: "48" }]
               }]
             })

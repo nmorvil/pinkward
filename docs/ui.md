@@ -217,15 +217,16 @@ For a card: `body: (box) => barsSvg(h, series, noHover, box)`.
 interface never explains what is obvious to them (no hint under a filter saying how LP work, no sentence restating what a
 column shows). Text appears for a state (empty, error, nothing collected yet) or a value, not to teach.
 
-Every displayed text comes from one typed dictionary: `web/src/i18n/lang/en.ts` (English, the reference), split by area
-(`ui.ts`, `charts.ts`, `maps.ts`, `kit.ts`). A component never writes text: it calls `t("key", { param })`. Numbers and
-dates follow the language (`num(n, decimals)`, `date(d)` in `i18n/index.ts`, built on `Intl`).
+Every displayed text comes from one typed dictionary: `web/src/i18n/lang/en/` (English, the reference), split by area
+(`ui.ts`, `charts.ts`, `screens.ts`, and `maps.ts`, `kit.ts` loaded with the showcase). A component never writes text:
+it calls `t("key", { param })`. Numbers and dates follow the language (`num(n, decimals)`, `date(d)` in
+`i18n/index.ts`, built on `Intl`).
 
-**Adding a language**: create a file in `web/src/i18n/lang/` (for example `de.ts`) whose default export is
-`{ locale: "de-DE", messages }`, where `messages` has exactly the keys of the English dictionary (the compiler checks it:
-type `Messages`). Nothing else to touch: the files in `lang/` register themselves. The language is chosen at start-up:
-`?lang=de-DE` in the address, else the browser's language, else English. `fr.ts` (French, with its per-area twins
-`*.fr.ts`) is provided as an example.
+**Adding a language**: copy `web/src/i18n/lang/fr/` to a new folder (for example `lang/de/`), set
+`locale: "de-DE"` in its `index.ts` and translate the values. Each shard is typed against its English twin, so the
+compiler lists any missing or extra key. Nothing else to touch: every folder of `lang/` registers itself. The language
+is chosen at start-up: `?lang=de-DE` in the address, else the browser's language, else English. The names of metrics,
+ratings and categories come from the API, translated in the root `i18n/` folder (see `docs/GUIDE.md`).
 
 For a text with parameters: `"scatter.label": "{title}: {n} players"` then `t("scatter.label", { title, n })` (the
 parameters are typed from the text).

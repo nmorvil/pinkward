@@ -19,6 +19,7 @@ import {
 import { readWatchlist, type Watchlist, writeWatchlist } from "../data/watch.ts"
 import { pointerOnRow } from "../ui/DataTable.ts"
 import { loadScreen, type ScreenName } from "./lazy.ts"
+import { pageAt } from "./pages.ts"
 
 export const Msg = UiSchema.TaggedEnum({
   Navigated: { hash: Schema.String },
@@ -454,15 +455,15 @@ export type Route =
   | { readonly name: "scouting" }
   | { readonly name: "player"; readonly id: string }
   | { readonly name: "compare"; readonly a: string; readonly b: string }
-  | { readonly name: "kit" }
+  | { readonly name: "page"; readonly path: string }
   | { readonly name: "watch" }
 
-/** `#/`, `#/player/<puuid>`, `#/compare/<a>/<b>`, `#/watch`, `#/kit`. Anything else is the scouting screen. */
+/** `#/`, `#/player/<puuid>`, `#/compare/<a>/<b>`, `#/watch`, `#/<path>` of a page (`pages.ts`). Anything else is the scouting screen. */
 export const parseRoute = (hash: string): Route => {
   const [head, x, y] = hash.replace(/^#\/?/, "").split("?")[0]!.split("/")
   if (head === "player" && x) return { name: "player", id: x }
   if (head === "compare" && x && y) return { name: "compare", a: x, b: y }
-  if (head === "kit") return { name: "kit" }
+  if (head !== undefined && pageAt(head) !== undefined) return { name: "page", path: head }
   if (head === "watch") return { name: "watch" }
   return { name: "scouting" }
 }

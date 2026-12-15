@@ -8,7 +8,7 @@ import { Bar, Txt } from "./chart/marks.ts"
 import { band } from "./chart/scale.ts"
 import { textSize, tok } from "./chart/token.ts"
 import { pctTone } from "./Percentile.ts"
-import "./chart/chart2.css"
+import "./chart/plane.css"
 
 export interface HeatmapOptions {
   readonly rows: ReadonlyArray<string>

@@ -2,22 +2,10 @@
 import { hasKey, num, t } from "../i18n/index.ts"
 import type { Metric, Role, Series, Tier } from "../ui/index.ts"
 import type { ApiMetric, ApiMetricStat, ApiPlayer, ApiRating, ApiRatingInfo } from "./api.ts"
+import { categoryIds, categoryLabel } from "./categories.ts"
 
 /** Below this many games a percentile is not shown (the engine ranks players with at least this many, too). */
 export const MIN_GAMES = 10
-
-/** The categories, in display order. The metrics of each come from the catalog. */
-export const CATEGORIES = [
-  "lane",
-  "combat",
-  "survival",
-  "objectives",
-  "vision",
-  "economy",
-  "profile",
-  "impact"
-] as const
-export type Category = (typeof CATEGORIES)[number]
 
 const ROLE_OF: Record<string, Role> = { TOP: "TOP", JUNGLE: "JUNGLE", MIDDLE: "MID", BOTTOM: "BOT", UTILITY: "SUPPORT" }
 export const API_ROLE: Record<Role, string> = {
@@ -191,13 +179,11 @@ export const entriesOf = (
   })
 }
 
-const categoryLabel = (c: string) => (CATEGORIES as ReadonlyArray<string>).includes(c) ? t(`cat.${c as Category}`) : c
-
 const mean = (xs: ReadonlyArray<number>) => (xs.length === 0 ? null : xs.reduce((a, b) => a + b, 0) / xs.length)
 
 /** The average percentile of each category (null when no metric has enough games). Neutral metrics do not count. */
 export const categoryAverages = (es: ReadonlyArray<Entry>) =>
-  CATEGORIES.map((c) => ({
+  categoryIds().map((c) => ({
     category: c,
     pct: mean(es.filter((e) => e.m.category === c && !e.neutral).flatMap((e) => e.pct ?? []))
   }))
@@ -235,7 +221,7 @@ export const metricOf = (e: Entry, group?: string): Metric => {
 /** The overview pizza: the flagship metrics, slices grouped and named by category. */
 export const overviewSeries = (name: string, es: ReadonlyArray<Entry>): Series => ({
   player: name,
-  values: CATEGORIES.flatMap((c) =>
+  values: categoryIds().flatMap((c) =>
     es.filter((e) => e.m.featured && e.m.category === c && e.pct !== null).map((e) => metricOf(e, categoryLabel(c)))
   )
 })
@@ -259,7 +245,6 @@ export const ranked = (es: ReadonlyArray<Entry>) =>
 /** The abbreviation of a metric, or its label. */
 export const shortOf = (m: { readonly label: string; readonly short?: string }) => m.short ?? m.label
 
-export { categoryLabel }
 export type { ApiMetric }
 
 export const spreadText = (sd: number, unit: string) => `±${valueText(Math.abs(sd), unit).replace(/^-/, "")}`

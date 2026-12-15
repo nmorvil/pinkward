@@ -2,15 +2,8 @@
 // By default only the metrics where the two players are 20 points apart or more.
 import type { Html } from "@effect/ui/html"
 import type { ApiMetric, ApiPlayerDetail, ApiRatingInfo, ChampionNames } from "../data/api.ts"
-import {
-  CATEGORIES,
-  categoryLabel,
-  categorySeries,
-  defaultRating,
-  entriesOf,
-  type Entry,
-  ratingOn
-} from "../data/derive.ts"
+import { categoryIds, categoryLabel } from "../data/categories.ts"
+import { categorySeries, defaultRating, entriesOf, type Entry, ratingOn } from "../data/derive.ts"
 import { num, t } from "../i18n/index.ts"
 import {
   BIG_GAP,
@@ -101,7 +94,7 @@ export const CompareScreen = (h: Html.H<AppMsg>, o: {
   const esA = entriesOf(o.catalog, a.metrics)
   const esB = entriesOf(o.catalog, b.metrics)
   const pct = (es: ReadonlyArray<Entry>, key: string) => es.find((e) => e.m.metric === key)?.pct ?? null
-  const all: ReadonlyArray<CompareGroup> = CATEGORIES.flatMap((c) => {
+  const all: ReadonlyArray<CompareGroup> = categoryIds().flatMap((c) => {
     const rows = o.catalog.filter((m) => m.category === c)
       .map((m) => ({
         key: m.metric,

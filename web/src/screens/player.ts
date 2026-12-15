@@ -1,12 +1,12 @@
 // Player sheet: "how good is this player, and at what?" One page read from top to bottom, no tabs:
 // the key figures, one filter bar (role, champion, period) that drives everything, the profile and its short
 // reading, the champions, every metric, then the form (last games, duos, LP). Each row has blocks of the same height.
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { ApiMetric, ApiPlayerDetail, ApiRatingInfo, ChampionNames, PlayerContext } from "../data/api.ts"
 import { championDisplayName, PERIODS } from "../data/api.ts"
+import { categoryIds, categoryLabel } from "../data/categories.ts"
 import {
-  CATEGORIES,
-  categoryLabel,
   defaultRating,
   entriesOf,
   MIN_GAMES,
@@ -257,7 +257,9 @@ const InBrief = (h: Html.H<AppMsg>, entries: ReturnType<typeof entriesOf>) => {
 
 /** The flagship metrics shown for every champion: one per category, the first of the catalog. */
 const poolMetrics = (catalog: ReadonlyArray<ApiMetric>) =>
-  CATEGORIES.flatMap((c) => catalog.filter((m) => m.featured && m.category === c && m.direction !== "none").slice(0, 1))
+  categoryIds().flatMap((c) =>
+    catalog.filter((m) => m.featured && m.category === c && m.direction !== "none").slice(0, 1)
+  )
     .slice(0, POOL_METRICS)
 
 const Champions = (h: Html.H<AppMsg>, o: {
@@ -343,7 +345,7 @@ const AllMetrics = (h: Html.H<AppMsg>, entries: ReturnType<typeof entriesOf>) =>
     children: [MetricGrid(h, {
       label: t("player.allMetrics"),
       columns: { value: t("player.col.value"), pct: t("player.col.percentile"), games: t("player.col.games") },
-      groups: CATEGORIES.flatMap((c) => {
+      groups: categoryIds().flatMap((c) => {
         const es = entries.filter((e) => e.m.category === c)
         return es.length === 0 ? [] : [{
           key: c,
@@ -498,7 +500,7 @@ const Form = (h: Html.H<AppMsg>, o: {
 
 // ---- The screen ----------------------------------------------------------------------------------
 
-export const PlayerScreen = (h: Html.H<AppMsg>, o: {
+export interface PlayerProps {
   readonly detail: ApiPlayerDetail
   /** The sheet for the filters that are on has not arrived: the previous one stays, dimmed. */
   readonly pending: boolean
@@ -515,12 +517,89 @@ export const PlayerScreen = (h: Html.H<AppMsg>, o: {
   /** On this browser's watchlist. */
   readonly watched: boolean
   readonly championNames: ChampionNames
-}) => {
+}
+
+/** What every block of the sheet receives. */
+export interface Sheet {
+  readonly h: Html.H<AppMsg>
+  readonly o: PlayerProps
+  readonly d: ApiPlayerDetail
+  /** The role shown (the filter's, else the player's main role). */
+  readonly role: Role
+  readonly p: ReturnType<typeof profileOf>
+  /** Every metric of the catalog with the player's value and percentile. */
+  readonly entries: ReturnType<typeof entriesOf>
+  /** `name#tag`. */
+  readonly full: string
+}
+
+/**
+ * The blocks of the sheet, top to bottom, under its header. To change the sheet, reorder, remove or add an entry: a
+ * block is a function of the `Sheet` (see `docs/GUIDE.md`, "Change the screens").
+ */
+export const PLAYER_BLOCKS: ReadonlyArray<
+  { readonly key: string; readonly view: (s: Sheet) => View.Children<AppMsg, never>[number] }
+> = [
+  {
+    key: "tiles",
+    view: ({ d, h, o }) =>
+      Tiles(h, {
+        d,
+        champion: o.champion,
+        period: o.period,
+        ratings: o.ratings,
+        catalog: o.catalog,
+        championNames: o.championNames
+      })
+  },
+  {
+    key: "filters",
+    view: ({ d, h, o, role }) =>
+      Filters(h, { d, role, champion: o.champion, period: o.period, championNames: o.championNames })
+  },
+  {
+    key: "profile",
+    view: ({ d, entries, full, h, o, role }) =>
+      Split(h, { weight: "even" }).children(
+        Pizza(h, { name: full, entries, key: `${d.puuid}-${role}-${o.champion}-${o.period}` }),
+        InBrief(h, entries)
+      )
+  },
+  {
+    key: "champions",
+    view: ({ d, h, o }) =>
+      Champions(h, {
+        d,
+        context: o.context,
+        catalog: o.catalog,
+        champion: o.champion,
+        all: o.poolAll,
+        ratings: o.ratings,
+        championNames: o.championNames
+      })
+  },
+  { key: "metrics", view: ({ entries, h }) => AllMetrics(h, entries) },
+  {
+    key: "form",
+    view: ({ d, h, o }) =>
+      Form(h, {
+        d,
+        context: o.context,
+        tracked: o.tracked,
+        more: o.moreGames,
+        period: o.period,
+        championNames: o.championNames
+      })
+  }
+]
+
+export const PlayerScreen = (h: Html.H<AppMsg>, o: PlayerProps) => {
   const d = o.detail
   const role = roleOf(d, o.role)
   const p = profileOf(d, role)
   const entries = entriesOf(o.catalog, d.metrics)
   const full = `${p.name}#${p.tag}`
+  const sheet: Sheet = { h, o, d, role, p, entries, full }
 
   return [
     h.div.class(o.pending ? "pl pending" : "pl").children(
@@ -544,37 +623,7 @@ export const PlayerScreen = (h: Html.H<AppMsg>, o: {
           Button(h, { icon: "download", label: t("player.export") }).on("click", M.OpenedExport())
         )
       ),
-      Tiles(h, {
-        d,
-        champion: o.champion,
-        period: o.period,
-        ratings: o.ratings,
-        catalog: o.catalog,
-        championNames: o.championNames
-      }),
-      Filters(h, { d, role, champion: o.champion, period: o.period, championNames: o.championNames }),
-      Split(h, { weight: "even" }).children(
-        Pizza(h, { name: full, entries, key: `${d.puuid}-${role}-${o.champion}-${o.period}` }),
-        InBrief(h, entries)
-      ),
-      Champions(h, {
-        d,
-        context: o.context,
-        catalog: o.catalog,
-        champion: o.champion,
-        all: o.poolAll,
-        ratings: o.ratings,
-        championNames: o.championNames
-      }),
-      AllMetrics(h, entries),
-      Form(h, {
-        d,
-        context: o.context,
-        tracked: o.tracked,
-        more: o.moreGames,
-        period: o.period,
-        championNames: o.championNames
-      })
+      ...PLAYER_BLOCKS.map((block) => block.view(sheet))
     ),
     Dialog(h, {
       key: "export",

@@ -3,7 +3,8 @@
 import type { Html } from "@effect/ui/html"
 import type { ApiMetric, ApiRatingInfo, ChampionNames } from "../data/api.ts"
 import { championDisplayName, PERIODS } from "../data/api.ts"
-import { CATEGORIES, categoryLabel, type ScoutRow, shortOf } from "../data/derive.ts"
+import { categoryIds, categoryLabel } from "../data/categories.ts"
+import { type ScoutRow, shortOf } from "../data/derive.ts"
 import { num, t } from "../i18n/index.ts"
 import {
   Button,
@@ -131,7 +132,7 @@ const columnCache = new WeakMap<ReadonlyArray<ApiMetric>, Map<string, ReadonlyAr
 /** The metrics of a category, from the catalog (`category`): the flagship ones first. Overview: one flagship per category. */
 const metricsOf = (catalog: ReadonlyArray<ApiMetric>, category: string) =>
   category === "overview"
-    ? CATEGORIES.flatMap((c) => catalog.find((m) => m.category === c && m.featured) ?? [])
+    ? categoryIds().flatMap((c) => catalog.find((m) => m.category === c && m.featured) ?? [])
     : catalog.filter((m) => m.category === category)
       .sort((a, b) => Number(b.featured) - Number(a.featured)).slice(0, MAX_COLUMNS)
 
@@ -416,7 +417,7 @@ export const Scouting = (h: Html.H<AppMsg>, o: {
       value: o.category,
       options: [
         { value: "overview", label: t("cat.overview") },
-        ...CATEGORIES.filter((c) => present.has(c)).map((c) => ({ value: c, label: categoryLabel(c) }))
+        ...categoryIds().filter((c) => present.has(c)).map((c) => ({ value: c, label: categoryLabel(c) }))
       ],
       onPick: (value) => M.PickedCategory({ value })
     }),

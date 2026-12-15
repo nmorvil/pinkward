@@ -4,6 +4,7 @@
 // (stale-while-revalidate, see "Transport"): the screens never fetch on their own.
 import { Effect, Stream } from "effect"
 import { locale } from "../i18n/index.ts"
+import { type ApiCategory, setCategories } from "./categories.ts"
 
 /** The period, in days, that every route takes. The longest one covers all the collected history. */
 export const PERIODS = ["7", "14", "30"] as const
@@ -462,8 +463,15 @@ export const championRefs = (
     alias: c.champion_name,
     games: c.games
   }))
+/** The metric catalog; loads the categories with it (`categories.ts`). */
 export const metrics = () =>
-  resource<ReadonlyArray<ApiMetric>>("/api/metrics").fetch().then((all) => all.map(localized))
+  Promise.all([
+    resource<ReadonlyArray<ApiMetric>>("/api/metrics").fetch(),
+    resource<ReadonlyArray<ApiCategory>>("/api/categories").fetch()
+  ]).then(([all, categories]) => {
+    setCategories(categories.map(localized))
+    return all.map(localized)
+  })
 export const player = (puuid: string, q: PlayerQuery) =>
   resource<ApiPlayerDetail>(
     `/api/players/${enc(puuid)}${query({ period: q.period, role: q.role, champion: q.champion })}`,

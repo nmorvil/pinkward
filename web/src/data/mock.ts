@@ -244,12 +244,13 @@ const ladderOf = (r: Pick<ApiRankPoint, "tier" | "rank" | "league_points">) => {
   return base + division + r.league_points
 }
 
-/** `/api/players?…`, `/api/metrics`, `/api/players/{puuid}[/champions|duos|rank-history]?…`. */
+/** `/api/players?…`, `/api/metrics`, `/api/categories`, `/api/players/{puuid}[/champions|duos|rank-history]?…`. */
 export const mockFetch = async (path: string): Promise<unknown> => {
   const [route = "", search = ""] = path.split("?")
   const q = new URLSearchParams(search)
   const parts = route.replace(/^\/api\//, "").split("/")
   if (parts[0] === "metrics") return read("metrics")
+  if (parts[0] === "categories") return read("categories")
   if (parts[0] === "ratings") return read("ratings")
   if (parts[0] === "champion-list") return read("champion-list")
   if (parts[0] === "champions") return championsPlayed(q)

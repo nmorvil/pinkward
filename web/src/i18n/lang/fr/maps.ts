@@ -1,0 +1,53 @@
+import type { maps as En } from "../en/maps.ts"
+
+export const maps: Record<keyof typeof En, string> = {
+  "scatter.label": "{title} : {n} joueurs",
+  "map.label": "{title} : carte de la Faille de l'invocateur",
+  "map.point": "Évènement",
+  "map.coords": "x {x}, y {y}",
+  "map.density.low": "Peu",
+  "map.density.high": "Beaucoup",
+  "kit2.scatter.title": "Nuage de points",
+  "kit2.scatter.text":
+    "Deux métriques, une marque par joueur (une marque maison est un paramètre). Les médianes découpent quatre quadrants, les joueurs mis en avant sont nommés sans chevauchement, la droite de tendance est facultative. Survol ou toucher d'une marque : le nom et les deux valeurs.",
+  "kit2.scatter.chartTitle": "CS en début de partie contre participation aux kills",
+  "kit2.scatter.x": "CS à 10 min",
+  "kit2.scatter.y": "Participation aux kills",
+  "kit2.scatter.tl": "Début faible, forte participation",
+  "kit2.scatter.tr": "Début fort, forte participation",
+  "kit2.scatter.bl": "Début faible, faible participation",
+  "kit2.scatter.br": "Début fort, faible participation",
+  "kit2.scatter.caption": "Avec libellés de quadrants et droite de tendance",
+  "kit2.scatter.captionPlain": "Les mêmes données, médianes seulement",
+  "kit2.unit.percent": " %",
+  "kit2.map.title": "Carte",
+  "kit2.map.text":
+    "La Faille de l'invocateur en coordonnées du jeu (0 à environ 15 000, origine en bas à gauche), en couches composables : une marque par évènement, et une densité hexagonale sur une échelle séquentielle. Les morts avant 15 minutes se concentrent sur les voies et la rivière.",
+  "kit2.map.deaths": "Morts avant 15 min",
+  "kit2.map.captionPoints": "Points : une croix par mort (une marque maison)",
+  "kit2.map.captionDensity": "Densité : cases hexagonales",
+  "kit2.map.captionBoth": "Les deux couches empilées",
+  "kit2.heat.title": "Cartes de chaleur",
+  "kit2.heat.text":
+    "Une grille de lignes sur colonnes. La couleur d'une case est une fonction que l'on passe : l'échelle des percentiles, ou une échelle séquentielle.",
+  "kit2.heat.byRole": "Percentile moyen par rôle et par métrique",
+  "kit2.heat.byMinute": "Percentile par minute et par métrique",
+  "kit2.heat.density": "Évènements par minute et par rôle (échelle séquentielle)",
+  "kit2.minute": "{n} min",
+  "kit2.metric.0": "CS à 10",
+  "kit2.metric.1": "Or à 10",
+  "kit2.metric.2": "XP à 10",
+  "kit2.metric.3": "Premier sang",
+  "kit2.metric.4": "Dégâts",
+  "kit2.metric.5": "Particip.",
+  "kit2.metric.6": "Morts",
+  "kit2.metric.7": "Vision",
+  "kit2.cards.title": "Cartes : nuage de points et carte",
+  "kit2.cards.text":
+    "Le même cadre de carte autour d'un nuage de points et d'une carte : seul l'emplacement du corps change.",
+  "kit2.cards.scatter": "Carte du nuage de points",
+  "kit2.cards.map": "Carte de la carte",
+  "kit2.cards.scatterContext": "CS en début de partie contre participation, 67 Mid, 30 j",
+  "kit2.cards.mapContext": "Morts avant 15 min, 30 j",
+  "heatmap.label": "{title} : {rows} lignes sur {cols} colonnes"
+}

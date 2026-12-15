@@ -9,7 +9,7 @@ import { ChartFigure, type HoverApi, noHover, type Tip } from "./chart/hover.ts"
 import { DotMark, type Mark, Poly } from "./chart/marks.ts"
 import { Ramp, rampClass } from "./chart/ramp.ts"
 import { tok } from "./chart/token.ts"
-import "./chart/chart2.css"
+import "./chart/plane.css"
 
 /** The side of the playable map, in game units. */
 export const MAP_UNITS = 14820

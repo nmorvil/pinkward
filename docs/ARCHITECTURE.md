@@ -8,7 +8,7 @@ Diagram and known limits: `docs/architecture.html`. UI library: `docs/ui.md`.
 
 ## Principles
 
-- **One Rust binary**, `pinkward`, with subcommands: `collect`, `transform`, `serve`, `run` (all three, forever), `import-json` (migrates legacy JSON lots), `compact` (merges runs of Parquet lots, see below; `run` and `collect --watch` do it themselves), `leagues` (lists the configured leagues now), `prune` (removes the games with no player of those leagues).
+- **One Rust binary**, `pinkward`, with subcommands: `collect`, `transform`, `serve`, `run` (all three, forever), `compact` (merges runs of Parquet lots, see below; `run` and `collect --watch` do it themselves), `leagues` (lists the configured leagues now), `prune` (removes the games with no player of those leagues).
 - **No JSON is stored.** Every Riot response is flattened in Rust as it is collected, then written as zstd Parquet, one flat table per lot. Everything can be recomputed from these tables without calling the API again.
 - **Transforms are SQL files run by DuckDB.** The Rust code knows nothing about what Riot's fields mean: it collects, flattens, stores, then runs the SQL.
 - **A single process writes to DuckDB.** Collection, transforms and the API run in the same process.
@@ -88,7 +88,6 @@ Rules:
 
 `pinkward compact [--lots-per-file 50]` merges each run of 50 consecutive lots of a flat table into one file (`lot-<first>+<last>.parquet`, same columns, same row order) and moves the state of the incremental models to it, so nothing is computed again. It only merges lots every incremental model has already computed, and a crash is repaired by the next call. `run` and `collect --watch` call it after each pass once `[storage] compact_lots` (50, 0 turns it off) lots are ready; the command by hand is for a data directory kept offline, and needs the collection stopped (it holds the database). Fewer, bigger files make opening the `riot_*` views 30 times faster and save 12 % of the disk. A lab that only collects is compacted too (the first transform rebuilds every model in chunks, a merged file weighing its lots). The rows of a merged file follow the table's `cluster` order (`src/flatten.rs`): events by `type` (then match and time), kill damage by `direction`, so the zone maps of a row group skip the types a model does not read (`stg_objectives` 2.2 → 0.7 s per 100,000 games, `stg_kills` 2.8 → 1.2 s; events take 11 % less disk, kill damage 20 % more).
 
-`pinkward import-json <dir>` flattens legacy JSON lots (`raw/kind=*/date=*/*.parquet`, columns `key, collected_at, body`) into `data/riot`, keeping the latest copy of each match and filling `_state_matches`.
 
 ## Integer keys
 

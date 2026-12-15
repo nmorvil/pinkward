@@ -6,7 +6,6 @@ mod fit;
 mod flatten;
 mod forget;
 mod health;
-mod import;
 mod keys;
 mod metrics;
 mod prune;
@@ -47,8 +46,6 @@ enum Cmd {
     },
     /// Fetch the Data Dragon item list (only if its version is new)
     Items,
-    /// Flatten old JSON lots (`raw/kind=*/date=*/*.parquet`) into data/riot
-    ImportJson { dir: PathBuf },
     /// Check transforms/, metrics/ and ratings/ (headers, names, dependencies, weights) without computing anything
     Check {
         /// The project folder (the one with transforms/, metrics/ and ratings/)
@@ -211,7 +208,6 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Prune { dry_run } => prune::run(&cfg, &db, dry_run),
-        Cmd::ImportJson { dir } => import::run(&cfg, &db, &dir),
         Cmd::Forget { player } => {
             forget::run(&cfg, &db, &player)?;
             transform::run_once(

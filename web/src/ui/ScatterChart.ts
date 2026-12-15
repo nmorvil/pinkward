@@ -11,7 +11,7 @@ import { InitialMark, type Mark, Seg, Txt } from "./chart/marks.ts"
 import { placeLabels } from "./chart/place.ts"
 import { linear } from "./chart/scale.ts"
 import { textSize, textWidth, tok } from "./chart/token.ts"
-import "./chart/chart2.css"
+import "./chart/plane.css"
 
 export interface ScatterPoint {
   readonly id: string

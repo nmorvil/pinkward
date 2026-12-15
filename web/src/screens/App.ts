@@ -38,6 +38,7 @@ import {
   type Role,
   ROLES,
   Sidebar,
+  type SidebarItem,
   type SidebarSection,
   Skeleton,
   Toasts,
@@ -74,6 +75,7 @@ import {
   SaveWatch,
   WATCH_HASH
 } from "./msg.ts"
+import { loadedPage, pageAt, PAGES } from "./pages.ts"
 import { addFilter, Scouting } from "./scouting.ts"
 import "./App.css"
 import "../ui/CommandPalette.css"
@@ -363,10 +365,11 @@ const loadsFor = (m: Model, all = false) => {
   return [...details, ...context]
 }
 
+/** The palette's screens: `go:<hash>`. */
 const SCREEN_ITEMS = (): ReadonlyArray<CommandItem> => [
-  { id: "go:scouting", group: t("app.screens"), label: t("app.scouting"), icon: "users" },
-  { id: "go:watch", group: t("app.screens"), label: t("app.watch"), icon: "star" },
-  { id: "go:kit", group: t("app.screens"), label: t("app.kit"), icon: "columns" }
+  { id: "go:#/", group: t("app.screens"), label: t("app.scouting"), icon: "users" },
+  { id: `go:${WATCH_HASH}`, group: t("app.screens"), label: t("app.watch"), icon: "star" },
+  ...PAGES.map((p): CommandItem => ({ id: `go:#/${p.path}`, group: t("app.screens"), label: p.label(), icon: p.icon }))
 ]
 
 const itemsCache = new WeakMap<object, ReadonlyArray<CommandItem>>()
@@ -416,8 +419,8 @@ const screenOf = (hash: string) => {
 
 /** The screen module a route needs, when it is not the scouting table (always loaded). */
 const screenNameOf = (hash: string): ScreenName | undefined => {
-  const name = parseRoute(hash).name
-  return name === "scouting" ? undefined : name
+  const route = parseRoute(hash)
+  return route.name === "scouting" ? undefined : route.name === "page" ? `page:${route.path}` : route.name
 }
 
 const loadScreenNamed = (name: ScreenName | undefined, screens: Readonly<Record<string, boolean>>) =>
@@ -564,6 +567,16 @@ const watchScreen = (
   catalog: ReadonlyArray<ApiMetric>,
   rating: string
 ) => h.div.class("app-page watch fill").children(render(h, { list, players: rows, catalog, rating }))
+
+/** The sidebar entries of the pages of a section. */
+const pageItems = (section: "main" | "library", route: ReturnType<typeof parseRoute>): ReadonlyArray<SidebarItem> =>
+  PAGES.filter((p) => p.section === section).map((p) => ({
+    key: p.path,
+    label: p.label(),
+    icon: p.icon,
+    href: `#/${p.path}`,
+    active: route.name === "page" && route.path === p.path
+  }))
 
 const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make({
   init: ($) => {
@@ -844,12 +857,8 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
       const route = parseRoute($.model.hash)
       const mode = $.model.palette
       const picked = id.startsWith("player:") ? id.slice(7) : ""
-      const hash = id === "go:scouting"
-        ? "#/"
-        : id === "go:kit"
-        ? "#/kit"
-        : id === "go:watch"
-        ? WATCH_HASH
+      const hash = id.startsWith("go:")
+        ? id.slice("go:".length)
         : mode === "vs" && route.name === "player"
         ? compareHash(route.id, picked)
         : mode === "a" && route.name === "compare"
@@ -931,10 +940,10 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
   ],
   view: (h, model) => {
     const route = parseRoute(model.hash)
-    if (route.name === "kit") {
-      const kit = loadedScreen("kit")
+    if (route.name === "page" && pageAt(route.path)?.bare === true) {
+      const view = loadedPage(route.path)
       return h.div.class("kit-shell").children(
-        kit === undefined ? false : kit.Kit(h, { key: "kit" }),
+        view === undefined ? false : view(h),
         h.footer.class("app-legal").children(t("legal.riot"))
       )
     }
@@ -953,7 +962,13 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
     const sections: ReadonlyArray<SidebarSection> = [
       {
         items: [
-          { key: "scouting", label: t("app.scouting"), icon: "users", href: "#/", active: route.name !== "watch" },
+          {
+            key: "scouting",
+            label: t("app.scouting"),
+            icon: "users",
+            href: "#/",
+            active: route.name !== "watch" && route.name !== "page"
+          },
           {
             key: "watch",
             label: t("app.watch"),
@@ -961,15 +976,18 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
             href: WATCH_HASH,
             active: route.name === "watch",
             ...(watch.length === 0 ? {} : { count: watch.length })
-          }
+          },
+          ...pageItems("main", route)
         ]
       },
-      { label: t("app.library"), items: [{ key: "kit", label: t("app.kit"), icon: "columns", href: "#/kit" }] }
+      { label: t("app.library"), items: pageItems("library", route) }
     ]
     const crumbs = route.name === "scouting"
       ? [{ label: t("app.scouting") }]
       : route.name === "watch"
       ? [{ label: t("app.watch") }]
+      : route.name === "page"
+      ? [{ label: pageAt(route.path)?.label() ?? "" }]
       : route.name === "player"
       ? [{ label: t("app.scouting"), href: "#/" }, { label: nameOf(route.id) }]
       : [{ label: t("app.scouting"), href: "#/" }, {
@@ -1026,6 +1044,11 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
             catalog,
             model.rating
           )
+      })()
+      : otherRoute.name === "page"
+      ? (() => {
+        const view = loadedPage(otherRoute.path)
+        return h.div.class("app-page").children(view === undefined ? Skeleton(h, { lines: 6 }) : view(h))
       })()
       : otherRoute.name === "compare"
       ? (() => {

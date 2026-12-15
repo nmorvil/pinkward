@@ -1,26 +1,23 @@
 #!/usr/bin/env bash
 # Everything to run before merging: formatting, lints, tests, the SQL/TOML validator and the performance check.
-# Run from anywhere: scripts/check-all.sh .
+# Run from anywhere. Cargo reads CARGO_BUILD_JOBS (e.g. 6 on a machine with little memory: DuckDB is C++).
 set -euo pipefail
 export LC_ALL=C
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
-jobs=${JOBS:-6}
 
 echo "== cargo fmt --check"
 cargo fmt --check
 
 echo "== cargo clippy"
-cargo clippy -j "$jobs" --all-targets -- -D warnings
+cargo clippy --all-targets -- -D warnings
 
 echo "== cargo test"
-touch src/*.rs
-cargo test -j "$jobs"
+cargo test
 
 echo "== pinkward check"
-touch src/*.rs
-cargo build --release -j "$jobs" --quiet
+cargo build --release --quiet
 # `cargo metadata` gives the target directory actually used (a local .cargo/config.toml may set it).
 target_dir=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')
 bin="$target_dir/release/pinkward"

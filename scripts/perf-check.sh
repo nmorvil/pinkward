@@ -2,15 +2,22 @@
 # Performance check on a frozen set of lots. Fails when a step goes over its budget, so that a slowdown is seen
 # at the change that causes it, not weeks later.
 #
-#   scripts/perf-check.sh            # build, then measure 
+#   scripts/perf-check.sh                     # build, then measure
 #   PINKWARD_BIN=path scripts/perf-check.sh   # measure a binary built elsewhere
 #
 # The set: $PERF_SET/base/riot_* (the lots of the first pass) and $PERF_SET/held/riot_* (one more lot, added for the
-# incremental pass). Budgets below are wall-clock seconds on the build machine; change them only with a reason.
+# incremental pass), made once from a collection by `scripts/perf-set.py`. Without a set the check is skipped
+# (PERF_REQUIRED=1 makes it fail instead). Budgets are wall-clock seconds; they depend on the machine and the set, so
+# set yours once (BUDGET_* variables) and change them only with a reason.
 set -euo pipefail
 export LC_ALL=C
 
 PERF_SET=${PERF_SET:-$HOME/pinkward-perf-set}
+if [ ! -d "$PERF_SET/base" ] || [ ! -d "$PERF_SET/held" ]; then
+    echo "perf-check skipped: no perf set in $PERF_SET (make one with scripts/perf-set.py)"
+    [ -n "${PERF_REQUIRED:-}" ] && exit 1
+    exit 0
+fi
 BUDGET_FULL=${BUDGET_FULL:-60}          # every model, metric and rating from scratch
 BUDGET_LOT=${BUDGET_LOT:-5}             # one more lot (100 matches)
 BUDGET_NOTHING=${BUDGET_NOTHING:-2}     # nothing new
@@ -25,7 +32,7 @@ bin="$work/pinkward"
 if [ -n "${PINKWARD_BIN:-}" ]; then
     cp "$PINKWARD_BIN" "$bin"   # a binary already built (agents sharing one cargo target)
 else
-    (cd "$root" && cargo build --release -j 6 --quiet)
+    (cd "$root" && cargo build --release --quiet)
     cp "${CARGO_TARGET_DIR:-$root/target}/release/pinkward" "$bin"
 fi
 

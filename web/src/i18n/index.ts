@@ -1,7 +1,7 @@
 // The only place user-facing text and number formats come from.
-// Every displayed string is a key of the English dictionary (`lang/en.ts`); other languages are other files in
-// `lang/`, typed against it. Strings may hold `{name}` placeholders, filled by `t("key", { name })`.
-import en from "./lang/en.ts"
+// Every displayed string is a key of the English dictionary (`lang/en/`); other languages are folders of `lang/`,
+// typed against it. Strings may hold `{name}` placeholders, filled by `t("key", { name })`.
+import en from "./lang/en/index.ts"
 
 type Literal = typeof en.messages
 /** What every language provides: the keys of the English dictionary. */
@@ -21,61 +21,51 @@ export interface Language {
   readonly messages: Messages
 }
 
-// Every language file of `lang/` registers itself: adding a language is adding a file. The area shards are not
-// languages (they have no locale): the showcase's texts load with its screen (`loadMessageAreas`). The glob
-// patterns must be literals for Vite to expand them.
-const registry = Object.values(import.meta.glob<{ default: Language }>([
-  "./lang/*.ts",
-  "!./lang/charts.ts",
-  "!./lang/charts.fr.ts",
-  "!./lang/kit.ts",
-  "!./lang/kit.fr.ts",
-  "!./lang/maps.ts",
-  "!./lang/maps.fr.ts",
-  "!./lang/screens.ts",
-  "!./lang/screens.fr.ts",
-  "!./lang/ui.ts",
-  "!./lang/ui.fr.ts"
-], { eager: true })).map((m) => m.default).filter((l): l is Language => l?.locale !== undefined)
+// Every folder of `lang/` is a language: `lang/<name>/index.ts` registers it, so adding a language is adding a
+// folder. The showcase's texts (`kit.ts`, `maps.ts`) load with its screen (`loadMessageAreas`). Glob patterns must be
+// literals for Vite to expand them.
+const languageFiles = import.meta.glob<{ default: Language }>("./lang/*/index.ts", { eager: true })
+const folderOf = (path: string) => path.split("/")[2]!
+const registry = Object.entries(languageFiles).map(([path, m]) => ({ folder: folderOf(path), language: m.default }))
+const areaFiles = import.meta.glob<Record<string, Record<string, string>>>("./lang/*/{kit,maps}.ts")
 
 let current: Language = en
+let currentFolder = "en"
 
 /** Picks the language whose tag (or its first part) matches `tag`; English when none does. */
 export const useLanguage = (tag: string | undefined) => {
   const wanted = tag?.toLowerCase()
-  current = registry.find((l) => l.locale.toLowerCase() === wanted)
-    ?? registry.find((l) => l.locale.toLowerCase().split("-")[0] === wanted?.split("-")[0])
-    ?? en
+  const found = registry.find((l) => l.language.locale.toLowerCase() === wanted)
+    ?? registry.find((l) => l.language.locale.toLowerCase().split("-")[0] === wanted?.split("-")[0])
+  current = found?.language ?? en
+  currentFolder = found?.folder ?? "en"
   document.documentElement.lang = current.locale
 }
 
-export const languages = () => registry.map((l) => l.locale)
+export const languages = () => registry.map((l) => l.language.locale)
 export const locale = () => current.locale
 
-const areaLoaders = {
-  en: async () => {
-    const [kit, maps] = await Promise.all([import("./lang/kit.ts"), import("./lang/maps.ts")])
-    return { ...kit.kit, ...maps.maps }
-  },
-  fr: async () => {
-    const [kit, maps] = await Promise.all([import("./lang/kit.fr.ts"), import("./lang/maps.fr.ts")])
-    return { ...kit.kit, ...maps.maps }
-  }
-} as const
-const areaPromises = new Map<keyof typeof areaLoaders, Promise<void>>()
-const loadedAreas = new Set<keyof typeof areaLoaders>()
+const areasOf = async (folder: string) => {
+  const shards = await Promise.all(
+    Object.entries(areaFiles).filter(([path]) => folderOf(path) === folder).map(([, load]) => load())
+  )
+  return Object.assign({}, ...shards.flatMap((module) => Object.values(module))) as Record<string, string>
+}
+const areaPromises = new Map<string, Promise<void>>()
+const loadedAreas = new Set<string>()
 
-/** Loads the showcase and two-dimensional chart texts (only the screens that use them need them). */
+/** Loads the showcase and two-dimensional chart texts (only the screens that use them need them). A language without
+ * them falls back to English. */
 export const loadMessageAreas = (): Promise<void> => {
-  const lang: keyof typeof areaLoaders = current.locale.toLowerCase().startsWith("fr") ? "fr" : "en"
-  if (loadedAreas.has(lang)) return Promise.resolve()
-  let promise = areaPromises.get(lang)
+  const folder = currentFolder
+  if (loadedAreas.has(folder)) return Promise.resolve()
+  let promise = areaPromises.get(folder)
   if (promise === undefined) {
-    promise = areaLoaders[lang]().then((messages) => {
-      loadedAreas.add(lang)
-      Object.assign(current.messages as Record<string, string>, messages)
-    }).finally(() => areaPromises.delete(lang))
-    areaPromises.set(lang, promise)
+    promise = Promise.all([areasOf("en"), folder === "en" ? {} : areasOf(folder)]).then(([fallback, own]) => {
+      loadedAreas.add(folder)
+      Object.assign(current.messages as Record<string, string>, fallback, own)
+    }).finally(() => areaPromises.delete(folder))
+    areaPromises.set(folder, promise)
   }
   return promise
 }
