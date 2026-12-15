@@ -19,12 +19,12 @@ export const AxisY = <M>(
   return [
     o.gridRight !== undefined &&
     o.scale.ticks(o.count).map((t) =>
-      Seg(h, { x1: o.x, x2: o.gridRight!, y1: o.scale(t), y2: o.scale(t), className: "grid" }).key(`g${t}`)
+      Seg(h, { x1: o.x, x2: o.gridRight!, y1: o.scale(t), y2: o.scale(t), className: "grid" }).key(`gy${t}`)
     ),
     Seg(h, { x1: o.x, x2: o.x, y1: y0, y2: y1, className: "axis" }),
     o.scale.ticks(o.count).map((t) =>
       Txt(h, { x: o.x - dx, y: o.scale(t), anchor: "end", className: "tick", children: (o.format ?? String)(t) }).key(
-        `t${t}`
+        `ty${t}`
       )
     )
   ]

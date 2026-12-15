@@ -76,12 +76,14 @@ export const FilterBar = <M>(h: Html.H<M>, o: {
   readonly available: ReadonlyArray<SelectItem>
   readonly onAdd: (value: string) => M
   readonly onClear?: M
+  /** Tells two bars of one screen apart (their menus are components). */
+  readonly key?: string
 }) =>
   h.div.class("ui-filterbar").attr("role", "group").attr("aria-label", t("filterbar.label")).children(
     Icon(h, "filter", { size: 14 }),
     o.chips.map((c) => c.edit === undefined ? Chip(h, c) : EditableChip(h, { ...c, edit: c.edit })),
     Select(h, {
-      key: "add-filter",
+      key: o.key === undefined ? "add-filter" : `add-filter-${o.key}`,
       label: t("filterbar.add"),
       trigger: t("filterbar.trigger"),
       icon: "plus",

@@ -1117,6 +1117,7 @@ export const Kit = Html.component({
                 h.div.class("kit-compose-body").children(
                   h.div.class("kit-compose-tools").children(
                     FilterBar(h, {
+                      key: "compose",
                       chips: model.filters.map((f) => ({
                         key: f,
                         ...filterChip(f),
