@@ -34,14 +34,61 @@ fn now_us() -> i64 {
     Utc::now().timestamp_micros()
 }
 
-pub(crate) fn init_state(db: &Db) -> Result<HashSet<String>> {
+pub(crate) fn init_state(cfg: &Config, db: &Db) -> Result<HashSet<String>> {
     state_tables(db)?;
+    adopt_flat_matches(cfg, db)?;
     db.with(|c| {
         let mut stmt = c.prepare("SELECT match_id FROM _state_matches")?;
         let ids = stmt
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<std::result::Result<HashSet<_>, _>>()?;
         Ok(ids)
+    })
+}
+
+/// Records as collected the games of the flat tables that `_state_matches` does not list, in the lot that holds
+/// them: a data folder copied or restored without its database, or a crash between writing a lot and recording it.
+/// Otherwise the collection fetches them again and every model counts them twice. The row count of the Parquet
+/// footers is compared first, so a pass with nothing to adopt reads no game.
+fn adopt_flat_matches(cfg: &Config, db: &Db) -> Result<()> {
+    let dir = cfg.riot_dir().join("riot_matches");
+    let any_lot = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|day| {
+            std::fs::read_dir(day.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|f| f.path().extension().is_some_and(|x| x == "parquet"))
+        });
+    if !any_lot {
+        return Ok(());
+    }
+    let glob = format!("{}/*/*.parquet", dir.display()).replace('\'', "''");
+    db.with(|c| {
+        let flat: i64 = c.query_row(
+            &format!("SELECT coalesce(sum(num_rows), 0)::BIGINT FROM parquet_file_metadata('{glob}')"),
+            [],
+            |r| r.get(0),
+        )?;
+        let known: i64 = c.query_row("SELECT count(*) FROM _state_matches", [], |r| r.get(0))?;
+        if flat <= known {
+            return Ok(());
+        }
+        let adopted = c.execute(
+            &format!(
+                "INSERT OR IGNORE INTO _state_matches
+                 SELECT match_id, max(now()::TIMESTAMP), min(parse_filename(filename))
+                 FROM read_parquet('{glob}', union_by_name = true, filename = true) GROUP BY match_id"
+            ),
+            [],
+        )?;
+        if adopted > 0 {
+            tracing::info!("{adopted} games of the flat tables were not in the state: recorded as collected");
+        }
+        Ok(())
     })
 }
 
@@ -59,7 +106,7 @@ pub(crate) fn state_tables(db: &Db) -> Result<()> {
 }
 
 /// Writes the flattened batch as one Parquet lot per table (`riot/<table>/date=<day>/lot-<ts>.parquet`),
-/// then records `matches` as collected: a crash in between only means the games are collected again.
+/// then records `matches` as collected: after a crash in between, the next pass adopts them (`adopt_flat_matches`).
 fn flush(cfg: &Config, db: &Db, batch: &mut Batch, matches: &mut Vec<String>) -> Result<()> {
     if batch.is_empty() && matches.is_empty() {
         return Ok(());
@@ -182,7 +229,7 @@ pub async fn run_once(cfg: &Config, db: &Db) -> Result<()> {
     }
     let forgotten = forget::load(db)?;
     let riot = Riot::new(cfg)?;
-    let mut seen = init_state(db)?;
+    let mut seen = init_state(cfg, db)?;
     let started = Instant::now();
     let pass_start = Utc::now().timestamp();
     let since = pass_start - i64::from(cfg.collect.history_days) * 86_400;
@@ -712,6 +759,51 @@ mod tests {
         assert_eq!(
             crawl_candidates(&cfg, &db, 10, &apex).unwrap(),
             ["d2", "d2b", "d1", "older", "old"]
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn games_of_the_flat_tables_missing_from_the_state_are_adopted() {
+        let dir = std::env::temp_dir().join(format!("pinkward-adopt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg: Config = toml::from_str(&format!(
+            "platform = \"euw1\"\nregion = \"europe\"\n[collect]\nqueue = 420\nhistory_days = 30\nmax_share = 0.5\nlot_size = 100\ninterval_minutes = 30\n[storage]\ndir = {:?}\n[serve]\naddr = \"127.0.0.1:0\"\n",
+            dir.display().to_string()
+        ))
+        .unwrap();
+        let db = Db::open(&cfg).unwrap();
+        assert!(
+            init_state(&cfg, &db).unwrap().is_empty(),
+            "no flat table yet"
+        );
+        let mut b = Batch::default();
+        for id in ["EUW1_1", "EUW1_2"] {
+            b.add_value(
+                "match",
+                id,
+                1,
+                &serde_json::json!({"info": {"participants": []}}),
+            )
+            .unwrap();
+        }
+        b.write(&cfg.riot_dir(), "2026-12-14", "lot-1.parquet")
+            .unwrap();
+        // a database lost or never copied: the games already on disk are not collected again
+        let seen = init_state(&cfg, &db).unwrap();
+        assert_eq!(
+            seen,
+            HashSet::from(["EUW1_1".to_string(), "EUW1_2".to_string()])
+        );
+        let lot: String = db
+            .with(|c| Ok(c.query_row("SELECT min(lot) FROM _state_matches", [], |r| r.get(0))?))
+            .unwrap();
+        assert_eq!(lot, "lot-1.parquet");
+        assert_eq!(
+            init_state(&cfg, &db).unwrap().len(),
+            2,
+            "nothing more on the next pass"
         );
         std::fs::remove_dir_all(&dir).ok();
     }
