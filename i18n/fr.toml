@@ -1,0 +1,421 @@
+# French texts of what the server sends: categories, metrics, ratings. The English text, the reference, is next to
+# what it names (`metrics/categories.toml`, the headers of `metrics/*.sql`, `ratings/*.toml`); an entry missing here
+# falls back to it. `pinkward check` refuses an entry that names nothing. The interface's own texts are in
+# `web/src/i18n/lang/fr/`.
+
+[categories]
+lane = "Lane"
+combat = "Combat"
+survival = "Survie"
+objectives = "Objectifs"
+vision = "Vision"
+economy = "Économie"
+profile = "Profil"
+impact = "Impact"
+
+[metrics.cs_per_min_10]
+label = "CS par minute à 10"
+short = "CSM@10"
+description = "CS de lane et de jungle à 10:00, divisés par 10"
+
+[metrics.eco_gold_share]
+label = "Part de l'or"
+short = "OR%"
+description = "Or gagné divisé par l'or gagné par l'équipe"
+
+[metrics.eco_jungle_share]
+label = "Part de la jungle"
+short = "JGL%"
+description = "CS de jungle divisés par ceux de l'équipe"
+
+[metrics.fight_damage_per_gold]
+label = "Dégâts par or"
+short = "DMG/OR"
+description = "Dégâts infligés aux champions divisés par l'or gagné"
+
+[metrics.fight_damage_per_min]
+label = "Dégâts par minute"
+short = "DPM"
+description = "Dégâts infligés aux champions par minute sur toute la partie"
+
+[metrics.fight_damage_per_min_early]
+label = "Dégâts par min (début)"
+short = "DPM D"
+description = "Dégâts aux champions par minute en début de partie (phases complètes seulement)"
+
+[metrics.fight_damage_per_min_late]
+label = "Dégâts par min (fin)"
+short = "DPM F"
+description = "Dégâts aux champions par minute en fin de partie (phases complètes seulement)"
+
+[metrics.fight_damage_per_min_mid]
+label = "Dégâts par min (milieu)"
+short = "DPM M"
+description = "Dégâts aux champions par minute en milieu de partie (phases complètes seulement)"
+
+[metrics.fight_damage_share]
+label = "Part des dégâts de l'équipe"
+short = "DMG%"
+description = "Part des dégâts de l'équipe infligés aux champions"
+
+[metrics.fight_damage_taken_per_min]
+label = "Dégâts subis par minute"
+short = "DSPM"
+description = "Dégâts subis par minute sur toute la partie"
+
+[metrics.fight_damage_taken_share]
+label = "Part des dégâts subis par l'équipe"
+short = "DS%"
+description = "Part des dégâts subis par l'équipe encaissée par ce joueur"
+
+[metrics.fight_duel_win_rate]
+label = "Taux de victoire en duel"
+short = "DUEL WR"
+description = "Part des duels décidés du joueur que son équipe a gagnés"
+
+[metrics.fight_kp_early]
+label = "Participation aux kills (début)"
+short = "KP D"
+description = "Kills plus assists divisés par les kills de l'équipe en début de partie"
+
+[metrics.fight_kp_late]
+label = "Participation aux kills (fin)"
+short = "KP F"
+description = "Kills plus assists divisés par les kills de l'équipe en fin de partie"
+
+[metrics.fight_kp_mid]
+label = "Participation aux kills (milieu)"
+short = "KP M"
+description = "Kills plus assists divisés par les kills de l'équipe en milieu de partie"
+
+[metrics.fight_multikills]
+label = "Multi-kills"
+short = "MULTI"
+description = "Double, triple, quadra et penta kills de la partie"
+
+[metrics.fight_teamfight_participation]
+label = "Participation aux teamfights"
+short = "TF%"
+description = "Part des teamfights de la partie auxquels le joueur participe"
+
+[metrics.fight_teamfight_survival]
+label = "Survie en teamfight"
+short = "TF SURV"
+description = "Part des teamfights du joueur où il ne meurt pas"
+
+[metrics.fight_teamfight_win_rate]
+label = "Taux de victoire en teamfight"
+short = "TF WR"
+description = "Part des teamfights décidés du joueur que son équipe a gagnés"
+
+[metrics.gold_diff_15]
+label = "Écart d'or à 15"
+short = "GD@15"
+description = "Or du joueur moins or de son adversaire de lane à 15:00 (la bot lane est comparée en duo)"
+
+[metrics.kill_damage_participation]
+label = "Participation aux kills par dégâts"
+short = "KDMG KP"
+description = "Part des kills de l'équipe où le joueur a infligé des dégâts à la victime"
+
+[metrics.kill_damage_per_min]
+label = "Dégâts décisifs par minute"
+short = "DDPM"
+description = "Dégâts infligés aux champions dans les événements qui ont mené à un kill, par minute"
+
+[metrics.kill_damage_share]
+label = "Part des dégâts en kill"
+short = "KDMG%"
+description = "Part des dégâts du joueur aux champions infligés aux victimes dans les événements qui les ont tuées"
+
+[metrics.kill_participation]
+label = "Participation aux kills"
+short = "KP"
+description = "(Kills + assists) divisés par les kills de l'équipe"
+
+[metrics.lane_cs_15]
+label = "CS à 15"
+short = "CS@15"
+description = "CS de lane et de jungle à 15:00"
+
+[metrics.lane_cs_5]
+label = "CS à 5"
+short = "CS@5"
+description = "CS de lane et de jungle à 5:00"
+
+[metrics.lane_cs_diff_15]
+label = "Écart de CS à 15"
+short = "CSD@15"
+description = "CS du joueur moins CS de son adversaire de lane à 15:00 (la bot lane est comparée en duo)"
+
+[metrics.lane_first_back]
+label = "Premier back"
+short = "1ER BACK"
+description = "Moment du premier retour à la base (première visite en boutique après les achats de départ)"
+
+[metrics.lane_ka_diff_15]
+label = "Écart de K+A avant 15"
+short = "KAD@15"
+description = "Kills + assists moins ceux de l'adversaire de lane, avant 15:00 (la bot lane est comparée en duo)"
+
+[metrics.lane_level2_race]
+label = "Course au niveau 2 gagnée"
+short = "NIV2 GAGNÉ"
+description = "1 si le joueur (ou le duo bot) atteint le niveau 2 avant son adversaire de lane, sinon 0"
+
+[metrics.lane_level2_time]
+label = "Moment du niveau 2"
+short = "NIV2"
+description = "Moment où le joueur atteint le niveau 2"
+
+[metrics.lane_level6_time]
+label = "Moment du niveau 6"
+short = "NIV6"
+description = "Moment où le joueur atteint le niveau 6"
+
+[metrics.lane_solo_kills]
+label = "Solo kills"
+short = "SOLO K"
+description = "Kills de champions sans aucun assistant"
+
+[metrics.lane_turret_plates]
+label = "Plaques de tourelle"
+short = "PLAQUES"
+description = "Plaques de tourelle détruites par le joueur (le jeu n'enregistre pas d'assists sur les plaques)"
+
+[metrics.lane_xp_diff_15]
+label = "Écart d'XP à 15"
+short = "XPD@15"
+description = "XP du joueur moins XP de son adversaire de lane à 15:00 (la bot lane est comparée en duo)"
+
+[metrics.obj_baron_pp_kills]
+label = "Kills après Nashor"
+short = "NASHOR K"
+description = "Kills de l'équipe dans la fenêtre de power play qui suit chaque Nashor pris (moyenne par Nashor)"
+
+[metrics.obj_baron_pp_towers]
+label = "Tourelles après Nashor"
+short = "NASHOR T"
+description = "Tourelles ennemies prises par l'équipe dans la fenêtre de power play qui suit chaque Nashor (moyenne par Nashor)"
+
+[metrics.obj_baron_presence]
+label = "Présence au Nashor"
+short = "NASHOR%"
+description = "Part des Nashors de l'équipe où il a obtenu le kill ou une assist"
+
+[metrics.obj_deaths_before_obj]
+label = "Morts avant un objectif ennemi"
+short = "M PRÉ-OBJ"
+description = "Morts juste avant que l'équipe adverse prenne un dragon, des larves, un Héraut ou un Nashor"
+
+[metrics.obj_dragon_presence]
+label = "Présence aux dragons"
+short = "DRAG%"
+description = "Part des dragons de l'équipe où il a obtenu le kill ou une assist"
+
+[metrics.obj_first_baron]
+label = "Premier Nashor"
+short = "1ER NASHOR"
+description = "Si son équipe a pris le premier Nashor de la partie (parties avec au moins un Nashor)"
+
+[metrics.obj_presence]
+label = "Présence aux objectifs"
+short = "OBJ%"
+description = "Part des dragons, larves, Hérauts et Nashors de l'équipe où il a obtenu le kill ou une assist"
+
+[metrics.obj_team_barons]
+label = "Nashors de l'équipe"
+short = "NASHORS"
+description = "Nashors pris par son équipe dans la partie"
+
+[metrics.obj_team_dragons]
+label = "Dragons de l'équipe"
+short = "DRAGONS"
+description = "Dragons pris par son équipe dans la partie"
+
+[metrics.obj_turret_damage_per_min]
+label = "Dégâts aux tourelles /min"
+short = "DPM TOUR"
+description = "Dégâts infligés aux tourelles par minute"
+
+[metrics.prof_comeback]
+label = "Taux de remontada"
+short = "REMONTADA"
+description = "Taux de victoire quand l'équipe est menée à l'or à la minute de référence"
+
+[metrics.prof_fatigue]
+label = "Fatigue"
+short = "FATIGUE"
+description = "Morts par partie en fin de session moins en début de session"
+
+[metrics.prof_first_back_gold]
+label = "Or dépensé au premier back"
+short = "OR BACK"
+description = "Or net dépensé lors de la première visite en boutique après les achats de départ"
+
+[metrics.prof_first_legendary]
+label = "Premier objet légendaire"
+short = "1ER ITEM"
+description = "Moment du premier achat d'objet complet"
+
+[metrics.prof_lead_conversion]
+label = "Conversion d'avantage"
+short = "CONV%"
+description = "Taux de victoire quand l'équipe mène à l'or à la minute de référence"
+
+[metrics.prof_new_champion]
+label = "Pénalité nouveau champion"
+short = "NOUV. CHAMP"
+description = "Taux de victoire sur les premières parties d'un champion moins celui sur les autres"
+
+[metrics.prof_off_role]
+label = "Parties hors rôle"
+short = "HORS RÔLE"
+description = "Part des parties jouées hors du rôle principal"
+
+[metrics.prof_pool_size]
+label = "Taille du champion pool"
+short = "POOL"
+description = "Nombre de champions nécessaires pour couvrir l'essentiel des parties du joueur"
+
+[metrics.prof_surrendered_losses]
+label = "Défaites par abandon"
+short = "FF PERDUS"
+description = "Part des parties perdues par abandon (ff)"
+
+[metrics.prof_throws]
+label = "Throws"
+short = "THROWS"
+description = "Part de défaites parmi les parties où l'équipe a mené d'une grande marge d'or"
+
+[metrics.prof_tilt]
+label = "Tilt"
+short = "TILT"
+description = "Taux de victoire après une défaite moins taux de victoire après une victoire, au sein d'une session"
+
+[metrics.prof_top_champions_share]
+label = "Part des champions favoris"
+short = "TOP3%"
+description = "Part des parties jouées sur les champions les plus joués"
+
+[metrics.surv_bounty_given]
+label = "Or de shutdown offert"
+short = "SHUT OFFERT"
+description = "Or de prime (shutdown) donné à l'ennemi par les morts du joueur"
+
+[metrics.surv_bounty_taken]
+label = "Or de shutdown pris"
+short = "SHUT PRIS"
+description = "Or de prime (shutdown) récupéré par les kills du joueur"
+
+[metrics.surv_dead_time_share]
+label = "Temps passé mort"
+short = "MORT%"
+description = "Part de la partie passée mort"
+
+[metrics.surv_deaths]
+label = "Morts"
+short = "MORTS"
+description = "Morts dans la partie"
+
+[metrics.surv_deaths_per_min_early]
+label = "Morts par min (début)"
+short = "MRT D"
+description = "Morts par minute jouée en début de partie"
+
+[metrics.surv_deaths_per_min_late]
+label = "Morts par min (fin)"
+short = "MRT F"
+description = "Morts par minute jouée en fin de partie"
+
+[metrics.surv_deaths_per_min_mid]
+label = "Morts par min (milieu)"
+short = "MRT M"
+description = "Morts par minute jouée en milieu de partie"
+
+[metrics.surv_gank_deaths]
+label = "Morts sur gank"
+short = "GANK M"
+description = "Morts avant gank_end_s auxquelles le jungler ennemi a participé (hors junglers, parties qui atteignent ce moment)"
+
+[metrics.surv_life_length]
+label = "Temps de vie moyen"
+short = "VIE"
+description = "Temps en vie (durée de la partie moins temps mort) divisé par morts plus un"
+
+[metrics.surv_solo_deaths]
+label = "Morts en solo"
+short = "SOLO M"
+description = "Morts face à un seul champion, sans assist"
+
+[metrics.surv_tower_deaths]
+label = "Morts sous sa tourelle"
+short = "TOUR M"
+description = "Morts près d'une tourelle encore debout de l'équipe du joueur (dives)"
+
+[metrics.vis_blue_trinket_time]
+label = "Passage à la balise bleue"
+short = "BLEUE"
+description = "Moment de la première balise Vision lointaine posée (joueurs qui changent de trinket seulement)"
+
+[metrics.vis_control_wards]
+label = "Balises de contrôle"
+short = "BC"
+description = "Balises de contrôle (pinks) posées dans la partie"
+
+[metrics.vis_team_ward_share]
+label = "Part des balises de l'équipe"
+short = "BAL%"
+description = "Part des balises de son équipe posées par lui"
+
+[metrics.vis_wards_killed_per_min]
+label = "Balises détruites /min"
+short = "BDPM"
+description = "Balises ennemies détruites par minute"
+
+[metrics.vis_wards_per_min]
+label = "Balises /min"
+short = "BPM"
+description = "Balises posées par minute (trinkets, balises de contrôle et de vision)"
+
+[metrics.vis_wards_per_min_early]
+label = "Balises /min (début)"
+short = "BPM D"
+description = "Balises posées par minute de la phase de début jouée"
+
+[metrics.vis_wards_per_min_late]
+label = "Balises /min (fin)"
+short = "BPM F"
+description = "Balises posées par minute de la phase de fin jouée"
+
+[metrics.vis_wards_per_min_mid]
+label = "Balises /min (milieu)"
+short = "BPM M"
+description = "Balises posées par minute de la phase de milieu jouée"
+
+[metrics.wp_death_cost]
+label = "Probabilité de victoire perdue par mort"
+short = "PV/MORT"
+description = "Probabilité de victoire que l'équipe perd en moyenne à chaque mort du joueur, en points"
+
+[metrics.wp_open_kills]
+label = "Kills en partie ouverte"
+short = "K OUVERT%"
+description = "Part des kills et assists du joueur pris tant que la probabilité de victoire de l'équipe restait entre wp_open_min et wp_open_max"
+
+[metrics.wp_wpa_per_min]
+label = "WPA par minute"
+short = "WPA/M"
+description = "Probabilité de victoire ajoutée par les kills et assists moins les morts, en points par minute"
+
+[ratings.impact]
+label = "Impact"
+description = "Probabilité de victoire ajoutée par minute, en percentile du rôle, de 0 à 100 (50 = moyenne du rôle)"
+
+[ratings.laning]
+label = "Phase de lane"
+description = "Phase de lane seulement : avances à 15:00, CS et morts en début de partie"
+
+[ratings.overall]
+label = "Note Pinkward"
+description = "Moyenne pondérée des percentiles clés du rôle, de 0 à 100 (50 = moyenne du rôle)"

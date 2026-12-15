@@ -1,9 +1,6 @@
 -- label: First legendary item
 -- short: 1ST ITEM
 -- description: Time of the first completed item purchase
--- label.fr: Premier objet légendaire
--- short.fr: 1ER ITEM
--- description.fr: Moment du premier achat d'objet complet
 -- direction: lower
 -- unit: s
 -- category: economy

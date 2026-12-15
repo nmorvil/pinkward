@@ -1,9 +1,6 @@
 -- label: Surrendered losses
 -- short: FF LOSS
 -- description: Share of games lost by surrender
--- label.fr: Défaites par abandon
--- short.fr: FF PERDUS
--- description.fr: Part des parties perdues par abandon (ff)
 -- direction: none
 -- unit: %
 -- category: profile

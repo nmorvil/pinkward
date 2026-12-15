@@ -1,9 +1,6 @@
 -- label: Blue trinket swap
 -- short: BLUE
 -- description: Time of the first Farsight Alteration ward placed (players who swap only)
--- label.fr: Passage à la balise bleue
--- short.fr: BLEUE
--- description.fr: Moment de la première balise Vision lointaine posée (joueurs qui changent de trinket seulement)
 -- direction: none
 -- unit: s
 -- category: vision

@@ -1,9 +1,6 @@
 -- label: Wards /min
 -- short: WPM
 -- description: Wards placed per minute (trinkets, control and sight wards)
--- label.fr: Balises /min
--- short.fr: BPM
--- description.fr: Balises posées par minute (trinkets, balises de contrôle et de vision)
 -- direction: higher
 -- unit: /min
 -- category: vision

@@ -17,8 +17,8 @@ Open <http://localhost:8080> (change the published port with `PINKWARD_PORT=8090
 volume `pinkward-data` (`/app/data`: raw Parquet lots, `pinkward.duckdb`). Logs: `docker compose logs -f pinkward`.
 
 The image is a small runtime (`debian:bookworm-slim`) with the release binary, the built front end in
-`/app/web/dist`, and the default `transforms/`, `metrics/`, `ratings/` and `pinkward.toml`. `docker-compose.yml`
-mounts your fork's copies of those four paths over the image, so a club can change metrics, ratings, transforms
+`/app/web/dist`, and the default `transforms/`, `metrics/`, `ratings/`, `i18n/` and `pinkward.toml`. `docker-compose.yml`
+mounts your fork's copies of those five paths over the image, so a club can change metrics, ratings, transforms
 or configuration and only restart the service (`docker compose restart pinkward`); the next pass rebuilds the
 tables. To rebuild the image yourself (it compiles DuckDB, the first build is long):
 

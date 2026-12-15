@@ -23,12 +23,6 @@ pub(crate) use flat::table_lots;
 pub(crate) use flat::{list_lots, riot_views, table_exists};
 pub(crate) use model::references;
 pub use model::strip_sql;
-#[allow(unused_imports)]
-pub use model::{discover, topo_sort, Materialized, Model};
-#[allow(unused_imports)]
-pub(crate) use plan::Outcome;
-#[allow(unused_imports)]
-pub(crate) use run::run_pass_report;
 pub use run::{run, run_once};
 
 use std::time::Instant;

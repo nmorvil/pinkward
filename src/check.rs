@@ -5,8 +5,7 @@
 
 use crate::{
     flatten::DEFS,
-    metrics::{self, CATEGORIES},
-    ratings,
+    metrics, ratings,
     transform::{references, strip_sql},
 };
 use anyhow::{bail, Result};
@@ -15,22 +14,6 @@ use std::{
     fmt,
     path::{Path, PathBuf},
 };
-
-/// Units a metric can declare. A unit is only a label next to a number: add yours here when you need a new one.
-pub const UNITS: [&str; 12] = [
-    "%",
-    "count",
-    "CS",
-    "CS/min",
-    "damage/gold",
-    "deaths",
-    "gold",
-    "/min",
-    "pts",
-    "pts/min",
-    "s",
-    "XP",
-];
 
 const METRIC_KEYS: [&str; 9] = [
     "label",
@@ -43,8 +26,6 @@ const METRIC_KEYS: [&str; 9] = [
     "grain",
     "higher_is_better",
 ];
-/// Headers that also exist per language (`label.fr`): the user-facing texts.
-const LOCALIZED_KEYS: [&str; 3] = ["label", "short", "description"];
 const MODEL_KEYS: [&str; 9] = [
     "materialized",
     "unique_key",
@@ -161,33 +142,26 @@ fn headers(sql: &str) -> Vec<Header> {
     out
 }
 
-/// `fr`, `en`, `pt-br`: a language suffix.
-fn is_lang(s: &str) -> bool {
-    let mut parts = s.split('-');
-    let primary = parts.next().unwrap_or("");
-    (2..=3).contains(&primary.len())
-        && primary.chars().all(|c| c.is_ascii_lowercase())
-        && parts.all(|p| (2..=4).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphanumeric()))
-}
-
-fn check_keys(hs: &[Header], known: &[&str], localized: &[&str], out: &mut Out) {
+fn check_keys(hs: &[Header], known: &[&str], out: &mut Out) {
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
     for h in hs {
-        let base_ok = known.contains(&h.key.as_str());
-        let lang_ok = h
+        let translated = h
             .key
             .split_once('.')
-            .is_some_and(|(b, l)| localized.contains(&b) && is_lang(l));
-        if !base_ok && !lang_ok {
-            let hint = if localized.is_empty() {
-                ""
-            } else {
-                " (or label.<lang> style: <key>.fr)"
-            };
+            .is_some_and(|(b, _)| ["label", "short", "description"].contains(&b));
+        if translated {
             out.at(
                 h.line,
                 format!(
-                    "unknown header `{}`; expected one of {}{hint}. If this line is prose, do not put a colon after its first word",
+                    "`{}`: translations go in i18n/<lang>.toml (see docs/GUIDE.md)",
+                    h.key
+                ),
+            );
+        } else if !known.contains(&h.key.as_str()) {
+            out.at(
+                h.line,
+                format!(
+                    "unknown header `{}`; expected one of {}. If this line is prose, do not put a colon after its first word",
                     h.key,
                     known.join(", ")
                 ),
@@ -391,6 +365,7 @@ fn check_names(sources: &[Source], kind: &str, problems: &mut Vec<Problem>) {
 fn check_metric(
     s: &Source,
     params: Option<&BTreeMap<String, toml::Value>>,
+    categories: &[&str],
     problems: &mut Vec<Problem>,
 ) {
     let mut out = Out {
@@ -399,7 +374,7 @@ fn check_metric(
     };
     let hs = headers(&s.text);
     let before = out.problems.len();
-    check_keys(&hs, &METRIC_KEYS, &LOCALIZED_KEYS, &mut out);
+    check_keys(&hs, &METRIC_KEYS, &mut out);
     let enum_of = |key: &str, allowed: &[&str], out: &mut Out| {
         if let Some(h) = get(&hs, key) {
             if !allowed.contains(&h.value.to_lowercase().as_str()) {
@@ -411,22 +386,16 @@ fn check_metric(
         }
     };
     enum_of("direction", &["higher", "lower", "none"], &mut out);
-    enum_of("category", &CATEGORIES, &mut out);
+    enum_of("category", categories, &mut out);
+    if get(&hs, "category").is_none() {
+        out.at(
+            1,
+            format!("`category` is required (one of {})", categories.join(", ")),
+        );
+    }
     enum_of("grain", &["match", "player"], &mut out);
     enum_of("featured", &["true", "false"], &mut out);
     enum_of("higher_is_better", &["true", "false"], &mut out);
-    if let Some(h) = get(&hs, "unit") {
-        if !UNITS.contains(&h.value.as_str()) {
-            out.at(
-                h.line,
-                format!(
-                    "unit `{}` is not a known unit ({}); add it to UNITS in src/check.rs",
-                    h.value,
-                    UNITS.join(", ")
-                ),
-            );
-        }
-    }
     for key in ["label", "short"] {
         if get(&hs, key).is_some_and(|h| h.value.is_empty()) {
             out.at(
@@ -505,7 +474,7 @@ fn check_model(
         );
     }
     let hs = headers(&s.text);
-    check_keys(&hs, &MODEL_KEYS, &[], &mut out);
+    check_keys(&hs, &MODEL_KEYS, &mut out);
     let w = words(&s.text);
     let wildcard = has_wildcard(&s.text);
     let line_of = |key: &str| get(&hs, key).map_or(0, |h| h.line);
@@ -791,8 +760,27 @@ pub fn check_dir(root: &Path, params: Option<&BTreeMap<String, toml::Value>>) ->
     }
     let metric_sources: Vec<Source> = files.into_iter().map(|(s, _)| s).collect();
     check_names(&metric_sources, "metrics", &mut problems);
+    // The categories and the translations: each problem of these files is reported, then checked against the rest.
+    let translations = crate::texts::load_translations(&root.join("i18n")).unwrap_or_else(|e| {
+        problems.push(Problem {
+            file: "i18n".into(),
+            line: 0,
+            message: format!("{e:#}"),
+        });
+        Default::default()
+    });
+    let categories = crate::texts::load_categories(&root.join("metrics"), &translations)
+        .unwrap_or_else(|e| {
+            problems.push(Problem {
+                file: format!("metrics/{}", crate::texts::CATEGORIES_FILE).into(),
+                line: 0,
+                message: format!("{e:#}"),
+            });
+            vec![]
+        });
+    let category_ids: Vec<&str> = categories.iter().map(|c| c.id.as_str()).collect();
     for m in &metric_sources {
-        check_metric(m, params, &mut problems);
+        check_metric(m, params, &category_ids, &mut problems);
     }
 
     let rating_sources = load("ratings", false, "toml", &mut problems);
@@ -806,6 +794,21 @@ pub fn check_dir(root: &Path, params: Option<&BTreeMap<String, toml::Value>>) ->
         for r in &rating_sources {
             check_rating(r, &parsed, &mut problems);
         }
+    }
+
+    let metric_names: Vec<&str> = metric_sources.iter().map(|m| m.name.as_str()).collect();
+    let rating_names: Vec<&str> = rating_sources.iter().map(|r| r.name.as_str()).collect();
+    for message in
+        crate::texts::unknown_entries(&translations, &category_ids, &metric_names, &rating_names)
+    {
+        let (file, message) = message
+            .split_once(": ")
+            .map_or(("i18n", message.as_str()), |(f, m)| (f, m));
+        problems.push(Problem {
+            file: file.into(),
+            line: 0,
+            message: message.into(),
+        });
     }
 
     report.models = models.len();
@@ -867,7 +870,12 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("pinkward-check-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        for (path, text) in files {
+        let categories = "[[category]]\nid = \"lane\"\nlabel = \"Lane\"\n[[category]]\nid = \"combat\"\nlabel = \"Combat\"\n";
+        let defaults = [("metrics/categories.toml", categories)];
+        let missing = defaults
+            .iter()
+            .filter(|(d, _)| files.iter().all(|(p, _)| p != d));
+        for (path, text) in files.iter().chain(missing) {
             let p = dir.join(path);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, text).unwrap();
@@ -918,28 +926,60 @@ mod tests {
     }
 
     #[test]
-    fn language_suffixes_are_accepted() {
-        let metric = METRIC.replace(
-            "-- label: M\n",
-            "-- label: M\n-- label.fr: Mé\n-- description.pt-br: d\n-- short.en: S\n",
-        );
-        assert!(problems("lang", &[("metrics/m.sql", &metric)]).is_empty());
+    fn translations_live_in_i18n() {
+        let fr = "[categories]\nlane = \"Lane\"\n[metrics.m]\nlabel = \"Mé\"\n[ratings.r]\ndescription = \"d\"\n";
+        let rating = ("ratings/r.toml", "[weights]\nm = 1\n");
+        assert!(problems(
+            "lang",
+            &[("metrics/m.sql", METRIC), ("i18n/fr.toml", fr), rating]
+        )
+        .is_empty());
         let found = problems(
             "lang2",
             &[(
                 "metrics/m.sql",
-                &METRIC.replace("-- label: M", "-- label: M\n-- unit.fr: x"),
+                &METRIC.replace("-- label: M", "-- label: M\n-- label.fr: Mé"),
             )],
         );
-        assert_one(found, "metrics/m.sql:2: unknown header `unit.fr`");
+        assert_one(
+            found,
+            "metrics/m.sql:2: `label.fr`: translations go in i18n/<lang>.toml",
+        );
         let found = problems(
             "lang3",
-            &[(
-                "metrics/m.sql",
-                &METRIC.replace("-- label: M", "-- label: M\n-- label.french: x"),
-            )],
+            &[
+                ("metrics/m.sql", METRIC),
+                ("i18n/fr.toml", "[metrics.n]\nlabel = \"x\"\n"),
+            ],
         );
-        assert_one(found, "unknown header `label.french`");
+        assert_one(found, "i18n/fr.toml: unknown metric \"n\"");
+        let found = problems(
+            "lang4",
+            &[
+                ("metrics/m.sql", METRIC),
+                ("i18n/fr.toml", "[metrics.m]\nlabell = \"x\"\n"),
+            ],
+        );
+        assert_one(found, "unknown field `labell`");
+    }
+
+    #[test]
+    fn categories_come_from_their_file() {
+        let draft = "[[category]]\nid = \"draft\"\nlabel = \"Draft\"\n";
+        let metric = METRIC.replace("lane", "draft");
+        assert!(problems(
+            "cat",
+            &[
+                ("metrics/m.sql", &metric),
+                ("metrics/categories.toml", draft)
+            ]
+        )
+        .is_empty());
+        let found = problems(
+            "cat2",
+            &[("metrics/m.sql", &METRIC.replace("-- category: lane\n", ""))],
+        );
+        assert_one(found, "`category` is required (one of lane, combat)");
     }
 
     #[test]
@@ -959,16 +999,16 @@ mod tests {
             &[("metrics/m.sql", &METRIC.replace("lane", "laning"))],
         );
         assert_one(found, "metrics/m.sql:4: `category: laning` must be one of");
-        let found = problems("h4", &[("metrics/m.sql", &METRIC.replace("gold", "euros"))]);
-        assert_one(found, "metrics/m.sql:3: unit `euros`");
+        // A unit is a label: any text (the interface writes a unit it does not know as it is).
+        assert!(problems("h4", &[("metrics/m.sql", &METRIC.replace("gold", "wards"))]).is_empty());
         let found = problems(
             "h5",
             &[(
                 "metrics/m.sql",
-                &METRIC.replace("-- category: lane", "-- featured: yes"),
+                &METRIC.replace("-- direction: higher", "-- featured: yes"),
             )],
         );
-        assert_one(found, "metrics/m.sql:4: `featured: yes`");
+        assert_one(found, "metrics/m.sql:2: `featured: yes`");
         let found = problems(
             "h6",
             &[(
@@ -1005,14 +1045,14 @@ mod tests {
             "cols",
             &[(
                 "metrics/m.sql",
-                "-- label: M\nSELECT player_id, role, 1 AS val FROM stg_participants",
+                "-- label: M\n-- category: lane\nSELECT player_id, role, 1 AS val FROM stg_participants",
             )],
         );
         assert_one(
             found,
-            "metrics/m.sql:2: the query never mentions value, match_key",
+            "metrics/m.sql:3: the query never mentions value, match_key",
         );
-        let player = "-- grain: player\nSELECT player_id, role, 1 AS value FROM prof_games";
+        let player = "-- grain: player\n-- category: lane\nSELECT player_id, role, 1 AS value FROM prof_games";
         assert_one(
             problems("cols2", &[("metrics/m.sql", player)]),
             "never mentions games",

@@ -1,9 +1,6 @@
 -- label: Time spent dead
 -- short: DEAD%
 -- description: Share of the game spent dead
--- label.fr: Temps passé mort
--- short.fr: MORT%
--- description.fr: Part de la partie passée mort
 -- direction: lower
 -- unit: %
 -- category: survival

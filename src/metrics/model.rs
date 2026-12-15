@@ -1,10 +1,10 @@
 //! The metric model and its parsing: headers, translations, catalog metadata and loading metric files.
 
-use anyhow::{bail, Context, Result};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
+use crate::texts::{
+    i18n_dir, load_categories, load_translations, Category, Translations, CATEGORIES_FILE,
 };
+use anyhow::{bail, Context, Result};
+use std::{collections::BTreeMap, path::Path};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Metric {
@@ -13,11 +13,12 @@ pub struct Metric {
     /// Abbreviated label for tables and charts (`-- short:`, default: the label).
     pub short: String,
     pub description: String,
-    /// Other languages, from `-- label.fr:`, `-- short.fr:`, `-- description.fr:` headers. Every field is
-    /// already completed with the default text, so a reader never has to fall back.
+    /// Other languages, from `i18n/<lang>.toml` (`[metrics.<name>]`). Every field is already completed with the
+    /// default text, so a reader never has to fall back.
     pub i18n: BTreeMap<String, Translation>,
     pub direction: Direction,
     pub unit: String,
+    /// One of `metrics/categories.toml`.
     pub category: String,
     /// `match`: one row per player and game (`player_id, match_key, role, value`);
     /// `player`: one row per player (`player_id, role, value, games`).
@@ -35,15 +36,8 @@ pub struct Translation {
     pub description: String,
 }
 
-/// Splits a header key into its text field and language: `label.fr` -> `("label", "fr")`.
-fn localized_key(key: &str) -> Option<(&str, &str)> {
-    let (field, lang) = key.split_once('.')?;
-    let valid = !lang.is_empty() && lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    (["label", "short", "description"].contains(&field) && valid).then_some((field, lang))
-}
-
-/// The SQL with the lines that only name the metric (`label`, `short`, `description`, in any language) left out:
-/// a translation fixed does not recompute the metric.
+/// The SQL with the lines that only name the metric (`label`, `short`, `description`) left out: a text fixed does
+/// not recompute the metric.
 pub(super) fn computed_sql(sql: &str) -> String {
     let mut in_header = true;
     sql.lines()
@@ -54,10 +48,7 @@ pub(super) fn computed_sql(sql: &str) -> String {
             };
             let key = rest.split_once(':').map(|(k, _)| k.trim().to_lowercase());
             !(in_header
-                && key.is_some_and(|k| {
-                    let field = k.split_once('.').map_or(k.as_str(), |(f, _)| f);
-                    ["label", "short", "description"].contains(&field)
-                }))
+                && key.is_some_and(|k| ["label", "short", "description"].contains(&k.as_str())))
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -95,18 +86,6 @@ impl Grain {
         }
     }
 }
-
-pub const CATEGORIES: [&str; 9] = [
-    "lane",
-    "combat",
-    "survival",
-    "objectives",
-    "vision",
-    "economy",
-    "profile",
-    "impact",
-    "other",
-];
 
 /// Reads the leading `-- key: value` comment lines of a metric file.
 pub fn parse_header(sql: &str) -> BTreeMap<String, String> {
@@ -147,16 +126,13 @@ pub fn parse_metric(name: &str, sql: &str) -> Result<Metric> {
         },
     };
     let featured = parse_bool(name, "featured", h.get("featured"))?.unwrap_or(false);
+    if let Some(key) = h.keys().find(|k| k.contains('.')) {
+        bail!("metric {name}: header {key:?}: translations go in i18n/<lang>.toml, under [metrics.{name}]");
+    }
     let category = h
         .get("category")
         .map(|c| c.to_lowercase())
-        .unwrap_or_else(|| "other".into());
-    if !CATEGORIES.contains(&category.as_str()) {
-        bail!(
-            "metric {name}: unknown category {category:?} (expected one of {})",
-            CATEGORIES.join(", ")
-        );
-    }
+        .unwrap_or_default();
     let grain = match h.get("grain").map(|s| s.to_lowercase()).as_deref() {
         None | Some("match") => Grain::Match,
         Some("player") => Grain::Player,
@@ -165,39 +141,12 @@ pub fn parse_metric(name: &str, sql: &str) -> Result<Metric> {
     let label = h.get("label").cloned().unwrap_or_else(|| name.to_string());
     let short = h.get("short").cloned().unwrap_or_else(|| label.clone());
     let description = h.get("description").cloned().unwrap_or_default();
-    let langs: BTreeSet<&str> = h
-        .keys()
-        .filter_map(|k| localized_key(k).map(|(_, lang)| lang))
-        .collect();
-    let i18n = langs
-        .into_iter()
-        .map(|lang| {
-            let get = |field: &str| h.get(&format!("{field}.{lang}"));
-            let tr_label = get("label").cloned().unwrap_or_else(|| label.clone());
-            // A translated label stands in for the short form when the metric has no short form of its own.
-            let tr_short = get("short").cloned().unwrap_or_else(|| {
-                if h.contains_key("short") {
-                    short.clone()
-                } else {
-                    tr_label.clone()
-                }
-            });
-            let tr = Translation {
-                label: tr_label,
-                short: tr_short,
-                description: get("description")
-                    .cloned()
-                    .unwrap_or_else(|| description.clone()),
-            };
-            (lang.to_string(), tr)
-        })
-        .collect();
     Ok(Metric {
         name: name.to_string(),
         short,
         label,
         description,
-        i18n,
+        i18n: BTreeMap::new(),
         direction,
         unit: h.get("unit").cloned().unwrap_or_default(),
         category,
@@ -207,22 +156,72 @@ pub fn parse_metric(name: &str, sql: &str) -> Result<Metric> {
     })
 }
 
-pub fn load(dir: &Path) -> Result<Vec<Metric>> {
+/// The texts of a metric in each language, every field completed with the English text.
+pub(super) fn translate(m: &Metric, translations: &Translations) -> BTreeMap<String, Translation> {
+    translations
+        .iter()
+        .filter_map(|(lang, l)| {
+            let t = l.metrics.get(&m.name)?;
+            let label = t.label.clone().unwrap_or_else(|| m.label.clone());
+            // A translated label stands in for the short form when the metric has no short form of its own.
+            let short = t.short.clone().unwrap_or_else(|| {
+                if m.short == m.label {
+                    label.clone()
+                } else {
+                    m.short.clone()
+                }
+            });
+            let description = t
+                .description
+                .clone()
+                .unwrap_or_else(|| m.description.clone());
+            Some((
+                lang.clone(),
+                Translation {
+                    label,
+                    short,
+                    description,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// The metrics of `metrics/*.sql`, the categories of `metrics/categories.toml`, and the translations of
+/// `i18n/` (next to `metrics/`) applied to them. No folder: nothing.
+pub fn load_catalog(dir: &Path) -> Result<(Vec<Metric>, Vec<Category>, Translations)> {
     if !dir.is_dir() {
-        return Ok(vec![]);
+        return Ok(Default::default());
     }
+    let translations = load_translations(&i18n_dir(dir))?;
+    let categories = load_categories(dir, &translations)?;
     let mut files: Vec<_> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "sql"))
         .collect();
     files.sort();
-    files
+    let metrics = files
         .iter()
         .map(|p| {
             let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
             let sql =
                 std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
-            parse_metric(name, &sql).with_context(|| p.display().to_string())
+            let mut m = parse_metric(name, &sql).with_context(|| p.display().to_string())?;
+            if !categories.iter().any(|c| c.id == m.category) {
+                bail!(
+                    "{}: category {:?} is not in metrics/{CATEGORIES_FILE} ({})",
+                    p.display(),
+                    m.category,
+                    categories
+                        .iter()
+                        .map(|c| c.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+            m.i18n = translate(&m, &translations);
+            Ok(m)
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    Ok((metrics, categories, translations))
 }

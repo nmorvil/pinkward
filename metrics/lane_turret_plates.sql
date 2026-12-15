@@ -1,9 +1,6 @@
 -- label: Turret plates
 -- short: PLATES
 -- description: Turret plates destroyed by the player (the game records no assists on plates)
--- label.fr: Plaques de tourelle
--- short.fr: PLAQUES
--- description.fr: Plaques de tourelle détruites par le joueur (le jeu n'enregistre pas d'assists sur les plaques)
 -- direction: higher
 -- unit: count
 -- category: lane

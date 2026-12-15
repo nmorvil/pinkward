@@ -1,9 +1,6 @@
 -- label: Kills after baron
 -- short: BARON K
 -- description: Team kills in the power-play window after each baron it took (average per baron)
--- label.fr: Kills après Nashor
--- short.fr: NASHOR K
--- description.fr: Kills de l'équipe dans la fenêtre de power play qui suit chaque Nashor pris (moyenne par Nashor)
 -- direction: higher
 -- unit: count
 -- category: objectives

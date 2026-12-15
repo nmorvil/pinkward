@@ -1,9 +1,6 @@
 -- label: WPA per minute
 -- short: WPA/M
 -- description: Win probability added by kills and assists minus deaths, in points per minute
--- label.fr: WPA par minute
--- short.fr: WPA/M
--- description.fr: Probabilité de victoire ajoutée par les kills et assists moins les morts, en points par minute
 -- direction: higher
 -- unit: pts/min
 -- category: impact

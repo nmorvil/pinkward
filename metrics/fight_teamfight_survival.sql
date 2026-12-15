@@ -1,9 +1,6 @@
 -- label: Teamfight survival
 -- short: TF SURV
 -- description: Share of the teamfights the player is in where they do not die
--- label.fr: Survie en teamfight
--- short.fr: TF SURV
--- description.fr: Part des teamfights du joueur où il ne meurt pas
 -- direction: higher
 -- unit: %
 -- category: combat

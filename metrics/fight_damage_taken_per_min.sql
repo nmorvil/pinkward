@@ -1,9 +1,6 @@
 -- label: Damage taken per minute
 -- short: DTPM
 -- description: Damage taken per minute over the whole game
--- label.fr: Dégâts subis par minute
--- short.fr: DSPM
--- description.fr: Dégâts subis par minute sur toute la partie
 -- direction: none
 -- unit: /min
 -- category: combat

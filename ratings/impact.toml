@@ -1,10 +1,6 @@
 label = "Impact"
 description = "Win probability the player added per minute, as a percentile of the role, 0-100 (50 = average of the role)"
 
-[i18n.fr]
-label = "Impact"
-description = "Probabilité de victoire ajoutée par minute, en percentile du rôle, de 0 à 100 (50 = moyenne du rôle)"
-
 # The most stable measure of a player's own impact (docs/ratings-impact.md): split-half reliability
 # 0.45-0.56 against 0.04-0.12 for win rate, and flat whatever the teammates. It does not see vision
 # or objectives: read it next to the Pinkward rating, not instead of it.

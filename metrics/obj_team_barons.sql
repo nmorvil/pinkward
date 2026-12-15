@@ -1,9 +1,6 @@
 -- label: Team barons
 -- short: BARONS
 -- description: Barons taken by his team in the game
--- label.fr: Nashors de l'équipe
--- short.fr: NASHORS
--- description.fr: Nashors pris par son équipe dans la partie
 -- direction: higher
 -- unit: count
 -- category: objectives

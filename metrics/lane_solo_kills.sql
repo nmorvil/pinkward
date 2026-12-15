@@ -1,9 +1,6 @@
 -- label: Solo kills
 -- short: SOLO K
 -- description: Champion kills with no assistant
--- label.fr: Solo kills
--- short.fr: SOLO K
--- description.fr: Kills de champions sans aucun assistant
 -- direction: higher
 -- unit: count
 -- category: lane

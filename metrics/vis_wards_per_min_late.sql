@@ -1,9 +1,6 @@
 -- label: Wards /min (late)
 -- short: WPM L
 -- description: Wards placed per minute of the late phase played
--- label.fr: Balises /min (fin)
--- short.fr: BPM F
--- description.fr: Balises posées par minute de la phase de fin jouée
 -- direction: higher
 -- unit: /min
 -- category: vision

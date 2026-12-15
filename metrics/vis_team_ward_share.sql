@@ -1,9 +1,6 @@
 -- label: Team ward share
 -- short: WARD%
 -- description: Share of his team's wards placed by him
--- label.fr: Part des balises de l'équipe
--- short.fr: BAL%
--- description.fr: Part des balises de son équipe posées par lui
 -- direction: higher
 -- unit: %
 -- category: vision

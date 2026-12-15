@@ -1,9 +1,6 @@
 -- label: Comeback rate
 -- short: COMEBACK
 -- description: Win rate when the team trails in gold at the lead minute
--- label.fr: Taux de remontada
--- short.fr: REMONTADA
--- description.fr: Taux de victoire quand l'équipe est menée à l'or à la minute de référence
 -- direction: higher
 -- unit: %
 -- category: profile

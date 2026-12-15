@@ -1,9 +1,6 @@
 -- label: Towers after baron
 -- short: BARON T
 -- description: Enemy towers the team took in the power-play window after each baron (average per baron)
--- label.fr: Tourelles après Nashor
--- short.fr: NASHOR T
--- description.fr: Tourelles ennemies prises par l'équipe dans la fenêtre de power play qui suit chaque Nashor (moyenne par Nashor)
 -- direction: higher
 -- unit: count
 -- category: objectives

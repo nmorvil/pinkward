@@ -17,7 +17,7 @@ mod profile;
 mod tests;
 
 use crate::metrics::since;
-pub use catalog::{metric_catalog, rating_catalog};
+pub use catalog::{category_catalog, metric_catalog, rating_catalog};
 #[cfg(test)]
 pub use player::player_detail;
 pub use player::{player_detail_with, DetailQuery};
@@ -115,6 +115,7 @@ pub fn router(readers: Arc<Readers>) -> Router {
         )
         .route("/api/champions", get(champion_list))
         .route("/api/metrics", get(metrics))
+        .route("/api/categories", get(categories))
         .route("/api/ratings", get(ratings))
         .layer(middleware::from_fn_with_state(db.clone(), server_timing))
         .with_state(db);
@@ -159,6 +160,10 @@ async fn champion_list(
 
 async fn metrics(State(db): State<Shared>) -> Result<Timed<Json<Value>>, AppError> {
     Ok(blocking(db, metric_catalog).await?.json())
+}
+
+async fn categories(State(db): State<Shared>) -> Result<Timed<Json<Value>>, AppError> {
+    Ok(blocking(db, category_catalog).await?.json())
 }
 
 async fn ratings(State(db): State<Shared>) -> Result<Timed<Json<Value>>, AppError> {

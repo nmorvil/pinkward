@@ -8,7 +8,7 @@ use super::{
     state::{Book, RiotMode, State},
     step::step,
 };
-use crate::{config::Config, db::Db, flatten::DEFS, metrics, ratings};
+use crate::{config::Config, db::Db, flatten::DEFS, metrics, ratings, texts};
 use anyhow::{Context, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -36,8 +36,12 @@ pub(crate) fn run_pass_report(
     let models = discover(transforms_dir)?;
     let order = topo_sort(&models)?;
     let plan = Plan::new(&models, &order)?;
-    let metric_list = metrics::load(metrics_dir)?;
-    let rating_list = ratings::load(&metrics_dir.with_file_name("ratings"), &metric_list)?;
+    let (metric_list, categories, translations) = metrics::load_catalog(metrics_dir)?;
+    let rating_list = ratings::load(
+        &metrics_dir.with_file_name("ratings"),
+        &metric_list,
+        &translations,
+    )?;
     let riot = cfg.riot_dir();
     let db_name: String = db.with(|conn| {
         setup(conn, cfg)?;
@@ -166,6 +170,7 @@ pub(crate) fn run_pass_report(
             &ratings::weighted(&rating_list),
         )?;
         runs.extend(out.runs);
+        db.with(|conn| texts::write_categories(conn, &categories))?;
         // Ratings weigh the metrics' percentiles: without metrics there is nothing to rate.
         if !metric_list.is_empty() {
             runs.push(ratings::build_stage(
@@ -230,8 +235,10 @@ pub async fn run(cfg: &Config, db: &Db, watch: bool) -> Result<()> {
     })?;
     watcher.watch(Path::new(TRANSFORMS_DIR), RecursiveMode::Recursive)?;
     watcher.watch(Path::new(METRICS_DIR), RecursiveMode::Recursive)?;
-    if Path::new("ratings").is_dir() {
-        watcher.watch(Path::new("ratings"), RecursiveMode::Recursive)?;
+    for dir in ["ratings", "i18n"] {
+        if Path::new(dir).is_dir() {
+            watcher.watch(Path::new(dir), RecursiveMode::Recursive)?;
+        }
     }
     if Path::new(CONFIG_FILE).exists() {
         watcher.watch(Path::new(CONFIG_FILE), RecursiveMode::NonRecursive)?;
@@ -241,7 +248,7 @@ pub async fn run(cfg: &Config, db: &Db, watch: bool) -> Result<()> {
         if let Err(e) = run_pass(cfg.clone(), db.clone()).await {
             eprintln!("transform failed: {e:#}");
         }
-        println!("watching {TRANSFORMS_DIR}/, {METRICS_DIR}/ and {CONFIG_FILE}");
+        println!("watching {TRANSFORMS_DIR}/, {METRICS_DIR}/, ratings/, i18n/ and {CONFIG_FILE}");
         while rx.try_recv().is_ok() {}
         if rx.recv().await.is_none() {
             return Ok(());

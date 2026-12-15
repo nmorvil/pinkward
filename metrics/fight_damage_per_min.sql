@@ -1,9 +1,6 @@
 -- label: Damage per minute
 -- short: DPM
 -- description: Damage dealt to champions per minute over the whole game
--- label.fr: Dégâts par minute
--- short.fr: DPM
--- description.fr: Dégâts infligés aux champions par minute sur toute la partie
 -- direction: higher
 -- unit: /min
 -- category: combat

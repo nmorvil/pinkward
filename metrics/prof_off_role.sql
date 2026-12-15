@@ -1,9 +1,6 @@
 -- label: Off-role games
 -- short: OFF-ROLE
 -- description: Share of games played outside the main role
--- label.fr: Parties hors rôle
--- short.fr: HORS RÔLE
--- description.fr: Part des parties jouées hors du rôle principal
 -- direction: none
 -- unit: %
 -- category: profile

@@ -13,6 +13,7 @@ mod ratings;
 mod riot;
 mod serve;
 mod storage;
+mod texts;
 mod transform;
 
 use anyhow::Result;

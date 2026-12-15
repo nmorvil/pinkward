@@ -1,9 +1,6 @@
 -- label: Gold share
 -- short: GOLD%
 -- description: Gold earned divided by the team's gold earned
--- label.fr: Part de l'or
--- short.fr: OR%
--- description.fr: Or gagné divisé par l'or gagné par l'équipe
 -- direction: higher
 -- unit: %
 -- category: economy

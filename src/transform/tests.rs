@@ -1,6 +1,7 @@
 //! End-to-end pass tests and shared test helpers.
 
 use super::*;
+use super::{plan::Outcome, run::run_pass_report};
 use crate::{config, db::Db, flatten::Batch, metrics, serve};
 use duckdb::Connection;
 use std::collections::BTreeMap;
@@ -321,7 +322,10 @@ fn full_pipeline_on_fixtures() {
     assert_eq!(avg("kill_participation", "puuid-1"), 3.0 / 15.0);
     assert_eq!(
         count("metric_catalog"),
-        metrics::load(&root.join("metrics")).unwrap().len() as f64
+        metrics::load_catalog(&root.join("metrics"))
+            .unwrap()
+            .0
+            .len() as f64
     );
     let pct = |p: &str| {
         scalar_f64(&db, &format!("SELECT pc.tenths[list_position((SELECT list(metric ORDER BY metric) FROM metric_catalog), 'gold_diff_15')] / 10
@@ -360,7 +364,10 @@ fn full_pipeline_on_fixtures() {
             .as_array()
             .unwrap()
             .len(),
-        metrics::load(&root.join("metrics")).unwrap().len()
+        metrics::load_catalog(&root.join("metrics"))
+            .unwrap()
+            .0
+            .len()
     );
     // the French texts of the shipped metrics and ratings reach the API
     let cat = db.with(serve::metric_catalog).unwrap();
@@ -381,6 +388,17 @@ fn full_pipeline_on_fixtures() {
         .find(|r| r["rating"] == "overall")
         .unwrap();
     assert_eq!(overall["i18n"]["fr"]["label"], "Note Pinkward");
+    // the categories, in the order of metrics/categories.toml, translated
+    let categories = db.with(serve::category_catalog).unwrap();
+    assert_eq!(categories[0]["id"], "lane");
+    assert_eq!(categories[0]["label"], "Lane");
+    let survival = categories
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "survival")
+        .unwrap();
+    assert_eq!(survival["i18n"]["fr"]["label"], "Survie");
 
     // second pass: nothing new, nothing is duplicated
     run_once(&cfg, &db, &root.join("transforms"), &root.join("metrics")).unwrap();
@@ -489,7 +507,7 @@ fn a_metric_whose_sql_changed_is_rebuilt_alone() {
     let (data, metrics_dir) = (base.join("data"), base.join("metrics"));
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&metrics_dir).unwrap();
-    for f in ["gold_diff_15.sql", "cs_per_min_10.sql"] {
+    for f in ["gold_diff_15.sql", "cs_per_min_10.sql", "categories.toml"] {
         std::fs::copy(root.join("metrics").join(f), metrics_dir.join(f)).unwrap();
     }
     write_lot(

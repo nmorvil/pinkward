@@ -1,9 +1,6 @@
 -- label: Gold diff at 15
 -- short: GD@15
 -- description: Player gold minus lane opponent gold at 15:00 (bot lane compared as a duo)
--- label.fr: Écart d'or à 15
--- short.fr: GD@15
--- description.fr: Or du joueur moins or de son adversaire de lane à 15:00 (la bot lane est comparée en duo)
 -- direction: higher
 -- unit: gold
 -- category: lane

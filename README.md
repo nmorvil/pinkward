@@ -39,7 +39,7 @@ printf '%s\n' 'RGAPI-...' > secrets/riot_api_key   # or RIOT_API_KEY=... in .env
 docker compose up -d --build                      # http://localhost:8080
 ```
 
-`docker-compose.yml` mounts the fork's `transforms/`, `metrics/`, `ratings/` and `pinkward.toml` over the image so a
+`docker-compose.yml` mounts the fork's `transforms/`, `metrics/`, `ratings/`, `i18n/` and `pinkward.toml` over the image so a
 club can edit its SQL and ratings without rebuilding. Data is kept in the `pinkward-data` volume. The first image
 build compiles DuckDB and takes a while.
 

@@ -23,6 +23,7 @@ services:
       - ./transforms:/app/transforms:ro
       - ./metrics:/app/metrics:ro
       - ./ratings:/app/ratings:ro
+      - ./i18n:/app/i18n:ro
     restart: unless-stopped
 
 volumes:

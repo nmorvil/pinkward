@@ -1,9 +1,6 @@
 -- label: Wards killed /min
 -- short: WCPM
 -- description: Enemy wards destroyed per minute
--- label.fr: Balises détruites /min
--- short.fr: BDPM
--- description.fr: Balises ennemies détruites par minute
 -- direction: higher
 -- unit: /min
 -- category: vision

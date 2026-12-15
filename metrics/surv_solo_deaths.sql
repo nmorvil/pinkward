@@ -1,9 +1,6 @@
 -- label: Solo deaths
 -- short: SOLO D
 -- description: Deaths to a single champion with no assist
--- label.fr: Morts en solo
--- short.fr: SOLO M
--- description.fr: Morts face à un seul champion, sans assist
 -- direction: lower
 -- unit: count
 -- category: survival

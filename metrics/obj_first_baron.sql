@@ -1,9 +1,6 @@
 -- label: First baron
 -- short: 1ST BARON
 -- description: Whether his team took the first baron of the game (games with a baron only)
--- label.fr: Premier Nashor
--- short.fr: 1ER NASHOR
--- description.fr: Si son équipe a pris le premier Nashor de la partie (parties avec au moins un Nashor)
 -- direction: higher
 -- unit: %
 -- category: objectives

@@ -1,9 +1,6 @@
 -- label: Damage per min (late)
 -- short: DPM L
 -- description: Damage to champions per minute in the late game phase (complete phases only)
--- label.fr: Dégâts par min (fin)
--- short.fr: DPM F
--- description.fr: Dégâts aux champions par minute en fin de partie (phases complètes seulement)
 -- direction: higher
 -- unit: /min
 -- category: combat

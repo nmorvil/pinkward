@@ -1,9 +1,6 @@
 -- label: Team damage share
 -- short: DMG%
 -- description: Share of the team's damage dealt to champions
--- label.fr: Part des dégâts de l'équipe
--- short.fr: DMG%
--- description.fr: Part des dégâts de l'équipe infligés aux champions
 -- direction: higher
 -- unit: %
 -- category: combat

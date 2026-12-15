@@ -3,9 +3,6 @@
 -- label: Kill participation
 -- short: KP
 -- description: (Kills + assists) divided by the team's kills
--- label.fr: Participation aux kills
--- short.fr: KP
--- description.fr: (Kills + assists) divisés par les kills de l'équipe
 -- direction: higher
 -- unit: %
 SELECT

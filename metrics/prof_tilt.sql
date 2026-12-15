@@ -1,9 +1,6 @@
 -- label: Tilt
 -- short: TILT
 -- description: Win rate after a loss minus win rate after a win, within a session
--- label.fr: Tilt
--- short.fr: TILT
--- description.fr: Taux de victoire après une défaite moins taux de victoire après une victoire, au sein d'une session
 -- direction: higher
 -- unit: %
 -- category: profile

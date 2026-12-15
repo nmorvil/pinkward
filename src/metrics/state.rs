@@ -9,7 +9,7 @@ use super::model::{computed_sql, Grain, Metric};
 use super::sql::lit;
 use super::stage::Deps;
 
-pub(super) fn hash_of<T: std::hash::Hash>(v: T) -> String {
+pub(crate) fn hash_of<T: std::hash::Hash>(v: T) -> String {
     use std::hash::Hasher;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     v.hash(&mut h);

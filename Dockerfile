@@ -39,6 +39,7 @@ COPY --from=web /web/dist /app/web/dist
 COPY transforms ./transforms
 COPY metrics ./metrics
 COPY ratings ./ratings
+COPY i18n ./i18n
 COPY pinkward.toml ./pinkward.toml
 RUN mkdir -p /app/data && chown -R pinkward:pinkward /app/data
 USER pinkward

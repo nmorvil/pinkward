@@ -28,6 +28,7 @@ pub(super) struct Catalog {
     periods: Vec<u32>,
     pub(super) rating_min_games: i64,
     metrics_json: OnceLock<Value>,
+    categories_json: OnceLock<Value>,
     ratings_json: OnceLock<Value>,
 }
 
@@ -88,6 +89,7 @@ impl Catalog {
             periods,
             rating_min_games,
             metrics_json: OnceLock::new(),
+            categories_json: OnceLock::new(),
             ratings_json: OnceLock::new(),
         })
     }
@@ -201,6 +203,33 @@ pub fn metric_catalog(conn: &Connection) -> Result<Value> {
         json!([])
     };
     Ok(cat.metrics_json.get_or_init(|| v).clone())
+}
+
+/// `GET /api/categories`: `[ { id, label, i18n? } ]`, in display order (`metrics/categories.toml`).
+pub fn category_catalog(conn: &Connection) -> Result<Value> {
+    let cat = catalog(conn)?;
+    if let Some(v) = cat.categories_json.get() {
+        return Ok(v.clone());
+    }
+    let v = if cat.tables.contains("category_catalog") {
+        let mut out = query_json(
+            conn,
+            "SELECT category, label FROM category_catalog ORDER BY position",
+            &[],
+        )?;
+        attach_i18n(conn, &cat, "category_i18n", "category", "label", &mut out)?;
+        for row in &mut out {
+            if let Some(o) = row.as_object_mut() {
+                if let Some(id) = o.remove("category") {
+                    o.insert("id".into(), id);
+                }
+            }
+        }
+        Value::Array(out)
+    } else {
+        json!([])
+    };
+    Ok(cat.categories_json.get_or_init(|| v).clone())
 }
 
 /// Adds `i18n: { lang: { <fields> } }` to every row of a catalog (`key`: its name column): the texts in the other

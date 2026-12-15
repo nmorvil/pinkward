@@ -1,9 +1,6 @@
 -- label: Deaths to ganks
 -- short: GANK D
 -- description: Deaths before gank_end_s where the enemy jungler took part (non-junglers, games reaching that time)
--- label.fr: Morts sur gank
--- short.fr: GANK M
--- description.fr: Morts avant gank_end_s auxquelles le jungler ennemi a participé (hors junglers, parties qui atteignent ce moment)
 -- direction: lower
 -- unit: count
 -- category: survival

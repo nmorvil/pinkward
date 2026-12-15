@@ -1,9 +1,6 @@
 -- label: Team dragons
 -- short: DRAGONS
 -- description: Dragons taken by his team in the game
--- label.fr: Dragons de l'équipe
--- short.fr: DRAGONS
--- description.fr: Dragons pris par son équipe dans la partie
 -- direction: higher
 -- unit: count
 -- category: objectives

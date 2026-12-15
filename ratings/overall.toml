@@ -1,10 +1,6 @@
 label = "Pinkward rating"
 description = "Weighted mean of the role's key percentiles, 0-100 (50 = average of the role)"
 
-[i18n.fr]
-label = "Note Pinkward"
-description = "Moyenne pondérée des percentiles clés du rôle, de 0 à 100 (50 = moyenne du rôle)"
-
 # Weights are relative: only their ratio matters. Each metric enters as its percentile against the
 # role's peers, oriented by the metric's `direction` (more deaths = lower percentile).
 #

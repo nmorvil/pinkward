@@ -1,9 +1,6 @@
 -- label: CS per minute at 10
 -- short: CSM@10
 -- description: Lane and jungle CS at 10:00, divided by 10
--- label.fr: CS par minute à 10
--- short.fr: CSM@10
--- description.fr: CS de lane et de jungle à 10:00, divisés par 10
 -- direction: higher
 -- unit: CS/min
 -- category: lane

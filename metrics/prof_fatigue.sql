@@ -1,9 +1,6 @@
 -- label: Fatigue
 -- short: FATIGUE
 -- description: Deaths per game late in a session minus early in a session
--- label.fr: Fatigue
--- short.fr: FATIGUE
--- description.fr: Morts par partie en fin de session moins en début de session
 -- direction: lower
 -- unit: deaths
 -- category: profile

@@ -5,6 +5,7 @@
 use crate::{
     db::Db,
     metrics::{self, Direction, Grain, Metric, Run, PERCENTILE_SQL},
+    texts::Translations,
 };
 use anyhow::{bail, Context, Result};
 use duckdb::{params, Connection};
@@ -20,7 +21,7 @@ pub struct Rating {
     pub name: String,
     pub label: String,
     pub description: String,
-    /// Other languages, from an `[i18n.fr]` table (`label`, `description`), completed with the default text.
+    /// Other languages, from `i18n/<lang>.toml` (`[ratings.<name>]`), completed with the default text.
     pub i18n: BTreeMap<String, RatingText>,
     /// Weights of every role without a table of its own (0 weights already left out).
     pub common: BTreeMap<String, f64>,
@@ -50,8 +51,11 @@ fn weight(rating: &str, key: &str, v: &toml::Value) -> Result<f64> {
 pub fn parse_rating(name: &str, text: &str, metrics: &[Metric]) -> Result<Rating> {
     let doc: toml::Table = toml::from_str(text).with_context(|| format!("rating {name}"))?;
     for key in doc.keys() {
-        if !["label", "description", "weights", "i18n"].contains(&key.as_str()) {
-            bail!("rating {name}: unknown key {key:?} (expected label, description, [weights], [i18n.<lang>])");
+        if key == "i18n" {
+            bail!("rating {name}: translations go in i18n/<lang>.toml, under [ratings.{name}]");
+        }
+        if !["label", "description", "weights"].contains(&key.as_str()) {
+            bail!("rating {name}: unknown key {key:?} (expected label, description, [weights])");
         }
     }
     let text_of = |key: &str| -> Result<Option<String>> {
@@ -77,38 +81,6 @@ pub fn parse_rating(name: &str, text: &str, metrics: &[Metric]) -> Result<Rating
     };
     let label = text_of("label")?.unwrap_or_else(|| name.to_string());
     let description = text_of("description")?.unwrap_or_default();
-    let mut i18n = BTreeMap::new();
-    match doc.get("i18n") {
-        None => {}
-        Some(toml::Value::Table(langs)) => {
-            for (lang, v) in langs {
-                let toml::Value::Table(t) = v else {
-                    bail!("rating {name}: i18n.{lang} must be a table (label, description)");
-                };
-                let text = |key: &str, default: &str| -> Result<String> {
-                    match t.get(key) {
-                        None => Ok(default.to_string()),
-                        Some(toml::Value::String(s)) => Ok(s.clone()),
-                        Some(_) => bail!("rating {name}: i18n.{lang}.{key} must be a string"),
-                    }
-                };
-                if let Some(k) = t
-                    .keys()
-                    .find(|k| !["label", "description"].contains(&k.as_str()))
-                {
-                    bail!("rating {name}: unknown key {k:?} in i18n.{lang} (expected label, description)");
-                }
-                i18n.insert(
-                    lang.to_lowercase(),
-                    RatingText {
-                        label: text("label", &label)?,
-                        description: text("description", &description)?,
-                    },
-                );
-            }
-        }
-        Some(_) => bail!("rating {name}: i18n must be a table of languages"),
-    }
     let mut common = BTreeMap::new();
     let mut tables = BTreeMap::new();
     for (key, v) in weights {
@@ -141,13 +113,13 @@ pub fn parse_rating(name: &str, text: &str, metrics: &[Metric]) -> Result<Rating
         name: name.to_string(),
         label,
         description,
-        i18n,
+        i18n: BTreeMap::new(),
         common,
         roles,
     })
 }
 
-pub fn load(dir: &Path, metrics: &[Metric]) -> Result<Vec<Rating>> {
+pub fn load(dir: &Path, metrics: &[Metric], translations: &Translations) -> Result<Vec<Rating>> {
     // Ratings weigh metrics: a lab without metrics (or a test of the transform engine alone) has none.
     if !dir.is_dir() || metrics.is_empty() {
         return Ok(vec![]);
@@ -163,7 +135,21 @@ pub fn load(dir: &Path, metrics: &[Metric]) -> Result<Vec<Rating>> {
             let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
             let text =
                 std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
-            parse_rating(name, &text, metrics).with_context(|| p.display().to_string())
+            let mut r =
+                parse_rating(name, &text, metrics).with_context(|| p.display().to_string())?;
+            r.i18n = translations
+                .iter()
+                .filter_map(|(lang, l)| {
+                    let t = l.ratings.get(&r.name)?;
+                    let label = t.label.clone().unwrap_or_else(|| r.label.clone());
+                    let description = t
+                        .description
+                        .clone()
+                        .unwrap_or_else(|| r.description.clone());
+                    Some((lang.clone(), RatingText { label, description }))
+                })
+                .collect();
+            Ok(r)
         })
         .collect()
 }
@@ -530,8 +516,9 @@ mod tests {
     #[test]
     fn every_rating_file_is_valid() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let metrics = crate::metrics::load(&root.join("metrics")).unwrap();
-        let ratings = load(&root.join("ratings"), &metrics).unwrap();
+        let (metrics, _, translations) =
+            crate::metrics::load_catalog(&root.join("metrics")).unwrap();
+        let ratings = load(&root.join("ratings"), &metrics, &translations).unwrap();
         assert!(ratings.iter().any(|r| r.name == "overall"));
         for r in &ratings {
             assert!(
@@ -547,10 +534,20 @@ mod tests {
 
     #[test]
     fn rating_texts_in_other_languages() {
-        let r = rating(
-            "r",
-            "label = \"R\"\ndescription = \"d\"\n[i18n.fr]\nlabel = \"Note\"\n[weights]\nm = 1\n",
-        );
+        let dir =
+            std::env::temp_dir().join(format!("pinkward-rating-texts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("r.toml"),
+            "label = \"R\"\ndescription = \"d\"\n[weights]\nm = 1\n",
+        )
+        .unwrap();
+        let translations = BTreeMap::from([(
+            "fr".to_string(),
+            toml::from_str("[ratings.r]\nlabel = \"Note\"\n").unwrap(),
+        )]);
+        let r = load(&dir, &metrics(), &translations).unwrap().remove(0);
+        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(
             r.i18n["fr"],
             RatingText {
@@ -559,7 +556,7 @@ mod tests {
             }
         );
         let bad = |t: &str| parse_rating("r", t, &metrics()).unwrap_err().to_string();
-        assert!(bad("[i18n.fr]\nlabell = \"x\"\n[weights]\nm = 1").contains("unknown key"));
+        assert!(bad("[i18n.fr]\nlabel = \"x\"\n[weights]\nm = 1").contains("i18n/<lang>.toml"));
     }
 
     fn get(db: &Db, sql: &str) -> Option<f64> {

@@ -1,9 +1,6 @@
 -- label: Jungle share
 -- short: JNG%
 -- description: Jungle CS divided by the team's jungle CS
--- label.fr: Part de la jungle
--- short.fr: JGL%
--- description.fr: CS de jungle divisés par ceux de l'équipe
 -- direction: none
 -- unit: %
 -- category: economy

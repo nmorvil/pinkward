@@ -1,9 +1,6 @@
 -- label: Top champions share
 -- short: TOP3%
 -- description: Share of games on the most played champions
--- label.fr: Part des champions favoris
--- short.fr: TOP3%
--- description.fr: Part des parties jouées sur les champions les plus joués
 -- direction: none
 -- unit: %
 -- category: profile

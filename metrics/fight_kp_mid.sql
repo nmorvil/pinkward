@@ -1,9 +1,6 @@
 -- label: Kill participation (mid)
 -- short: KP M
 -- description: Kills plus assists divided by team kills in the mid game phase
--- label.fr: Participation aux kills (milieu)
--- short.fr: KP M
--- description.fr: Kills plus assists divisés par les kills de l'équipe en milieu de partie
 -- direction: higher
 -- unit: %
 -- category: combat

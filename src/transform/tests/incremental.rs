@@ -1,6 +1,7 @@
 //! Incremental, chain and compaction pass tests.
 
 use super::*;
+use crate::transform::{plan::Outcome, run::run_pass_report};
 
 #[test]
 fn incremental_passes_give_the_same_tables_as_one_full_pass() {

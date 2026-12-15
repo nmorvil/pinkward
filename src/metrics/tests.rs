@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::fixture::*;
-use super::model::computed_sql;
-use super::sql::periods;
+use super::model::{computed_sql, translate};
+use super::sql::{periods, DEFAULT_PERIODS};
 use super::*;
 use crate::db::Db;
 
@@ -49,7 +49,7 @@ fn header_direction() {
 
 #[test]
 fn every_metric_file_declares_its_direction() {
-    let metrics = load(
+    let (metrics, _, _) = load_catalog(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("metrics")
             .as_path(),
@@ -92,12 +92,24 @@ fn every_metric_file_declares_its_direction() {
 
 #[test]
 fn translations_fall_back_to_the_default_text() {
+    let langs: crate::texts::Translations = [
+        (
+            "fr".to_string(),
+            toml::from_str("[metrics.x]\nlabel = \"Or\"\n[metrics.y]\nlabel = \"Or\"\n").unwrap(),
+        ),
+        (
+            "pt-br".to_string(),
+            toml::from_str("[metrics.x]\nshort = \"OU\"\n").unwrap(),
+        ),
+    ]
+    .into();
     let m = parse_metric(
         "x",
-        "-- label: Gold\n-- short: GD\n-- description: Gold diff\n-- label.fr: Or\n-- short.pt-br: OU\nSELECT 1",
+        "-- label: Gold\n-- short: GD\n-- description: Gold diff\nSELECT 1",
     )
     .unwrap();
-    let fr = &m.i18n["fr"];
+    let tr = translate(&m, &langs);
+    let fr = &tr["fr"];
     assert_eq!(
         (
             fr.label.as_str(),
@@ -106,17 +118,17 @@ fn translations_fall_back_to_the_default_text() {
         ),
         ("Or", "GD", "Gold diff")
     );
-    assert_eq!(m.i18n["pt-br"].short, "OU");
+    assert_eq!(tr["pt-br"].short, "OU");
     // no short of its own: the translated label stands in
-    let m = parse_metric("y", "-- label: Gold\n-- label.fr: Or\nSELECT 1").unwrap();
-    assert_eq!(m.i18n["fr"].short, "Or");
-    assert!(parse_metric("z", "-- label: Gold\nSELECT 1")
-        .unwrap()
-        .i18n
-        .is_empty());
+    let m = parse_metric("y", "-- label: Gold\nSELECT 1").unwrap();
+    assert_eq!(translate(&m, &langs)["fr"].short, "Or");
+    let m = parse_metric("z", "-- label: Gold\nSELECT 1").unwrap();
+    assert!(translate(&m, &langs).is_empty());
+    // a translation in a header is refused: it has one place, i18n/
+    assert!(parse_metric("w", "-- label: Gold\n-- label.fr: Or\nSELECT 1").is_err());
     // the texts alone do not change what a metric computes
     assert_eq!(
-        computed_sql("-- label: A\n-- label.fr: B\n-- unit: x\nSELECT 1"),
+        computed_sql("-- label: A\n-- unit: x\nSELECT 1"),
         computed_sql("-- label: C\n-- unit: x\nSELECT 1")
     );
 }
@@ -135,8 +147,8 @@ fn header_category_and_grain() {
     let m = parse_metric("x", "-- category: Profile\n-- grain: player\nSELECT 1").unwrap();
     assert_eq!((m.category.as_str(), m.grain), ("profile", Grain::Player));
     let d = parse_metric("x", "SELECT 1").unwrap();
-    assert_eq!((d.category.as_str(), d.grain), ("other", Grain::Match));
-    assert!(parse_metric("x", "-- category: fun\nSELECT 1").is_err());
+    // the category is checked against metrics/categories.toml when the catalog is loaded, not here
+    assert_eq!((d.category.as_str(), d.grain), ("", Grain::Match));
     assert!(parse_metric("x", "-- grain: team\nSELECT 1").is_err());
 }
 

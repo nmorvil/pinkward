@@ -1,9 +1,6 @@
 -- label: Wards /min (mid)
 -- short: WPM M
 -- description: Wards placed per minute of the mid phase played
--- label.fr: Balises /min (milieu)
--- short.fr: BPM M
--- description.fr: Balises posées par minute de la phase de milieu jouée
 -- direction: higher
 -- unit: /min
 -- category: vision

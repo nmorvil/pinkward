@@ -1,9 +1,6 @@
 -- label: Turret damage /min
 -- short: TWR DPM
 -- description: Damage dealt to turrets per minute
--- label.fr: Dégâts aux tourelles /min
--- short.fr: DPM TOUR
--- description.fr: Dégâts infligés aux tourelles par minute
 -- direction: higher
 -- unit: /min
 -- category: objectives
