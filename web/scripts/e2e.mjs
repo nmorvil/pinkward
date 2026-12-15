@@ -282,9 +282,10 @@ const runDesktop = async (browser) => {
     await waitScouting(page)
     await until(page, async () => (await counts(page))?.total === role.total, "role filter from a link")
 
-    // A page of the registry (the showcase) is reached by its address.
+    // The showcase is left out of a production build (`npm run dev` serves it): its address is the scouting table.
     await page.goto(`${base}#/kit`, { waitUntil: "load" })
-    await page.waitForSelector(".kit-shell .ui-dt-row", { timeout: 20000 })
+    await waitScouting(page)
+    assert.equal(await page.locator(".kit-shell").count(), 0, "no showcase in a production build")
 
     assert.deepEqual(errors, [], `console errors: ${errors.join(" | ")}`)
   } finally {

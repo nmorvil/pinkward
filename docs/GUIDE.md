@@ -237,7 +237,7 @@ components too, wired in `web/src/screens/App.ts`; a new data shape of the API i
 `web/src/data/schema.ts`, and a new request a `resource(path, Schema)` in `web/src/data/api.ts`.
 
 **Build with the library.** Tables, percentile bars, charts (radar, pizza, swarm, scatter, map, heatmap), share cards:
-`web/src/ui/`, documented in `docs/ui.md` and shown live at `#/kit`. Every text goes through `t()` and the
+`web/src/ui/`, documented in `docs/ui.md` and shown live at `#/kit` under `npm run dev` (a production build leaves the showcase out). Every text goes through `t()` and the
 dictionary in `web/src/i18n/lang/` (the compiler checks that each language has every key).
 
 **Change the look.** Colours, fonts and spacing are CSS variables in `web/src/design/tokens.css` (`docs/ui.md`,

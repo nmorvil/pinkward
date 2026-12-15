@@ -1,6 +1,6 @@
 # UI library (`web/src/ui/`)
 
-Effect UI, dark, black and white. Colour is reserved for percentiles (`pctTone`) and wins and losses. The `/kit` showcase (`web/src/kit/`) shows every component in its states.
+Effect UI, dark, black and white. Colour is reserved for percentiles (`pctTone`) and wins and losses. The `#/kit` showcase (`web/src/kit/`) shows every component in its states; it is served by `npm run dev` only, a production build leaves it out.
 
 ## Layout
 

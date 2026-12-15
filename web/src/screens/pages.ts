@@ -20,8 +20,10 @@ export interface Page {
   readonly load: () => Promise<Component.Any>
 }
 
-export const PAGES: ReadonlyArray<Page> = [
-  {
+// The showcase of the UI library is a tool for whoever changes the interface: `npm run dev` serves it at `#/kit`, a
+// production build leaves it out (Vite drops the branch, the chunk is not even built).
+const KIT: ReadonlyArray<Page> = import.meta.env.DEV ?
+  [{
     path: "kit",
     label: () => t("app.kit"),
     icon: "columns",
@@ -31,8 +33,10 @@ export const PAGES: ReadonlyArray<Page> = [
       await loadMessageAreas()
       return (await import("../kit/Kit.ts")).Kit
     }
-  }
-]
+  }]
+  : []
+
+export const PAGES: ReadonlyArray<Page> = [...KIT]
 
 export const pageAt = (path: string) => PAGES.find((p) => p.path === path)
 

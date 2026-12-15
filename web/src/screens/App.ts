@@ -690,7 +690,9 @@ const AppBase = Html.component({
           ...pageItems("main", route)
         ]
       },
-      { label: t("app.library"), items: pageItems("library", route) }
+      ...(PAGES.some((p) => p.section === "library")
+        ? [{ label: t("app.library"), items: pageItems("library", route) }]
+        : [])
     ]
     const crumbs = scouting
       ? [{ label: t("app.scouting") }]
