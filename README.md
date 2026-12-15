@@ -86,4 +86,6 @@ Drop the file in `metrics/`, run `transform` (or keep `transform --watch` runnin
 
 ## License
 
-MIT
+[GNU AGPL-3.0](LICENSE). You can use Pinkward, change it and run it for your team or club, including inside a
+company. If you distribute it, or let people use a modified version over a network (a hosted service), you must
+publish your source code under the same license.
