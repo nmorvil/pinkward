@@ -145,9 +145,9 @@ SELECT ...
 ```
 
 - `short`: abbreviated label for tables and charts (default: `label`).
-- `label.<lang>`, `short.<lang>`, `description.<lang>` (`-- label.fr: Écart d'or à 15`): the same texts in another language, `<lang>` being the tag of an interface language (`fr`, `pt-br`...). A language is added by writing its headers in the metric files, nowhere else. Every missing text falls back to the default one (a translated `label` stands in for `short` when the file has no `short`), so a metric can be translated one field at a time. Only these three texts are translated: the lines naming a metric are not part of what it computes, so fixing a translation computes no metric again.
+- Translations are not in the metric file: `i18n/<lang>.toml` (`[metrics.<name>]`: `label`, `short`, `description`) holds each language's texts for every metric, rating (`[ratings.<name>]`) and category (`[categories]`), the file name being the language tag (`fr`, `pt-br`...). Adding a language is adding a file. Every missing text falls back to the English one (a translated `label` stands in for `short` when the metric has no `short` of its own). The lines naming a metric are not part of what it computes, so fixing a text computes no metric again.
 - `direction`: `higher` (default), `lower`, or `none`. Which way is good: the percentile is inverted for `lower`. With `none` the metric has no good side (the time of the first back, the champion pool size, damage taken...): the percentile is still the position in the distribution (higher value, higher percentile), and the interface neither colours it nor ranks it as a strength or a weakness. The former `-- higher_is_better: true|false` is still read when `direction` is absent.
-- `category` (`lane`, `combat`, `survival`, `objectives`, `vision`, `economy`, `profile`, `impact`; default `other`) groups metrics in the interface.
+- `category` (required) groups metrics in the interface: one of the ids of `metrics/categories.toml`, whose order is the order of the interface. A club adds its own there.
 - `featured: true` marks one or two headline metrics per category: the columns of the scouting overview.
 
 A metric file can also set `-- grain: player` (default `match`). It then returns one row per player, `player_id, role, value, games`, where `games` is the number of games the value rests on (profile metrics such as pool size or tilt cannot be computed game by game). Those metrics have no date per game: they exist for the longest period only (see below).
@@ -165,7 +165,8 @@ After the transforms, `metrics::build` writes, for every period:
 | Table | Content |
 |---|---|
 | `metric_catalog` | `metric, label, short, description, direction, unit, category, grain, featured` |
-| `metric_i18n` | `metric, lang, label, short, description`: the translations of the headers, completed with the default texts |
+| `metric_i18n` | `metric, lang, label, short, description`: the translations of `i18n/<lang>.toml`, completed with the default texts |
+| `category_catalog`, `category_i18n` | `category, label, position` and `category, lang, label`: `metrics/categories.toml` and its translations |
 | `player_games` | one row per player and game (`player_id, match_key, puuid, match_id, team_id, game_start, champion_id, champion_name, role, win, kills, deaths, assists, riot_id`), sorted by player; the new games are appended (a game never changes once collected) |
 | `metric_values` | every metric at match grain, for every player of every collected match |
 | `metric_player` | `metric, player_id, role, period_days, games, avg_value, stddev, score`: for every player of every collected game and every role played in the period; `score` is the average oriented by `direction` |
@@ -210,7 +211,7 @@ obj_presence = 2
 kill_participation = 0   # 0 = left out for that role
 ```
 
-- `[i18n.<lang>]` tables (`label`, `description`) give the texts in another language (`[i18n.fr]`); a missing key falls back to the default text.
+- The texts in other languages are in `i18n/<lang>.toml` (`[ratings.<name>]`: `label`, `description`); a missing key falls back to the default text.
 - A weight is a number of 0 or more; only ratios matter. A metric that does not exist, or whose `direction` is `none` (no good side: it cannot be oriented), is refused when the file is read, with the file name. So is a file with only 0 weights or unknown keys. Role names are upper-cased; a role the data does not have is never used.
 - `ratings/overall.toml` is the default rating (the API picks it when it has to choose one, else the first by name); `ratings/laning.toml` shows a second one. Both explain their choices in comments.
 - The files are read at every `transform` pass (`transform --watch` also watches `ratings/`), and the table is rebuilt whenever the metrics changed, like the metrics: an edited weight is applied by the next pass.
@@ -263,6 +264,10 @@ The state of the process, for a container health check or a glance (never cached
 ### `GET /api/metrics`
 
 The catalog, ordered by `metric`: `[ { metric, label, short, description, unit, category, grain, direction, featured } ]`. `grain` is `match` or `player`, `direction` is `higher`, `lower` or `none`. `label`, `short` and `description` are the default (English) texts; `i18n` (absent without translations) holds the others, `{ "fr": { label, short, description } }`, each already complete. The response is the same whatever the language (one cache, one ETag): the front end picks the texts of its interface language.
+
+### `GET /api/categories`
+
+The categories of `metrics/categories.toml`, in its order: `[ { id, label, i18n? } ]`, `i18n` being `{ "fr": { label } }` (from `i18n/<lang>.toml`). Written by each pass to `category_catalog` and `category_i18n`, only when they change.
 
 ### `GET /api/ratings`
 

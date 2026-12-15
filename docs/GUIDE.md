@@ -49,13 +49,21 @@ The header:
 |---|---|
 | `label`, `short`, `description` | texts in the interface; `short` defaults to `label` |
 | `direction` | `higher` (default), `lower`, or `none` (no good side: no colour, no rating) |
-| `unit` | `%`, `count`, `CS`, `CS/min`, `damage/gold`, `deaths`, `gold`, `/min`, `pts`, `pts/min`, `s`, `XP` — add a new one to `UNITS` in `src/check.rs` |
-| `category` | `lane`, `combat`, `survival`, `objectives`, `vision`, `economy`, `profile`, `impact`, `other` |
+| `unit` | any text written after the value: the interface formats `%`, `count`, `CS`, `CS/min`, `damage/gold`, `deaths`, `gold`, `/min`, `pts`, `pts/min`, `s` and `XP`, and writes any other unit as it is (`unit.<unit>` in `web/src/i18n/lang/*/ui.ts` translates it) |
+| `category` | required: one of the ids of `metrics/categories.toml` (`lane`, `combat`, `survival`, `objectives`, `vision`, `economy`, `profile`, `impact` as shipped) |
 | `featured` | `true` puts it in the overview and at the front of its category's columns |
 | `grain` | `match` (default) or `player` |
 
-English is the base text. A translated text uses a language suffix, for example `-- label.fr: KDA` or
-`-- description.pt-br: ...`; `label`, `short` and `description` are the only headers that accept a suffix.
+English is the base text; translations live in `i18n/<lang>.toml` (see "Translate" below).
+
+**A category of your own**: add it to `metrics/categories.toml` (the order of the file is the order of the tabs and
+sections in the interface), then use its id in `-- category:`:
+
+```toml
+[[category]]
+id = "draft"
+label = "Draft"
+```
 
 Validate, then compute:
 
@@ -231,7 +239,33 @@ dictionary in `web/src/i18n/lang/` (the compiler checks that each language has e
 **Change the look.** Colours, fonts and spacing are CSS variables in `web/src/design/tokens.css` (`docs/ui.md`,
 "Changing the theme").
 
-## 7. Check nothing broke
+## 7. Translate
+
+The interface has two kinds of text, each in one place per language:
+
+- **What the server sends** (metric, rating and category names): `i18n/<lang>.toml`, the file name being the
+  language tag (`fr`, `pt-br`). `i18n/fr.toml` is complete; copy it to start a language. A missing entry falls back
+  to the English text of the metric's header, the rating's file or `metrics/categories.toml`:
+
+  ```toml
+  [categories]
+  lane = "Lane"
+
+  [metrics.kda]
+  label = "KDA"
+  description = "(Kills + assistances) divisés par les morts, une mort au minimum"
+
+  [ratings.overall]
+  label = "Note Pinkward"
+  ```
+
+  `pinkward check` refuses an entry that names no metric, rating or category, and an unknown field.
+- **The interface itself** (buttons, headings, formats): a folder of `web/src/i18n/lang/`, see `docs/ui.md`, "Text,
+  languages and formats".
+
+The interface picks the language from `?lang=` in the address, else the browser's language, else English.
+
+## 8. Check nothing broke
 
 Run the full gate before every merge:
 
