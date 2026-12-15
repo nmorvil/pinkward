@@ -669,7 +669,7 @@ const AppBase = Html.component({
       return known === undefined ? "…" : splitId(known).name
     }
     const scouting = onScouting(route)
-    const sections: ReadonlyArray<SidebarSection> = [
+    const sections = ([
       {
         items: [
           {
@@ -690,10 +690,8 @@ const AppBase = Html.component({
           ...pageItems("main", route)
         ]
       },
-      ...(PAGES.some((p) => p.section === "library")
-        ? [{ label: t("app.library"), items: pageItems("library", route) }]
-        : [])
-    ]
+      { label: t("app.library"), items: pageItems("library", route) }
+    ] satisfies ReadonlyArray<SidebarSection>).filter((s) => s.items.length > 0)
     const crumbs = scouting
       ? [{ label: t("app.scouting") }]
       : route._tag === "Watch"

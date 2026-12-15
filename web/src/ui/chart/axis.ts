@@ -28,7 +28,7 @@ export const AxisX = <M>(
   return [
     o.gridTop !== undefined &&
     ticks.map((t) =>
-      Seg(h, { x1: o.scale(t), x2: o.scale(t), y1: o.gridTop!, y2: o.y, className: "grid" }).key(`g${t}`)
+      Seg(h, { x1: o.scale(t), x2: o.scale(t), y1: o.gridTop!, y2: o.y, className: "grid" }).key(`gx${t}`)
     ),
     Seg(h, { x1: x0, x2: x1, y1: o.y, y2: o.y, className: "axis" }),
     ticks.map((t) =>
@@ -38,7 +38,7 @@ export const AxisX = <M>(
         anchor: "middle",
         className: "tick",
         children: fmtNum(t, t % 1 === 0 ? 0 : (o.decimals ?? 1))
-      }).key(`t${t}`)
+      }).key(`tx${t}`)
     ),
     o.unit !== undefined && Txt(h, { x: x1, y: o.y + dy * 2, anchor: "end", className: "tick", children: o.unit })
   ]

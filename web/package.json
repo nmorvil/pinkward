@@ -9,7 +9,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 4173",
     "e2e": "npm run build && node scripts/e2e.mjs",
-    "captures": "node scripts/captures.mjs",
+    "captures": "NODE_ENV=development vite build --mode development --outDir dist-kit && node scripts/captures.mjs",
     "fmt": "dprint fmt",
     "fmt:check": "dprint check",
     "test": "vitest run",

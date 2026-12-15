@@ -298,10 +298,11 @@ const runDesktop = async (browser) => {
       "back to 30 days"
     )
 
-    // The showcase is left out of a production build (`npm run dev` serves it): its address is the scouting table.
+    // The component showcase is development only: in this build, `#/kit` is an unknown address (the table).
     await page.goto(`${base}#/kit`, { waitUntil: "load" })
     await waitScouting(page)
-    assert.equal(await page.locator(".kit-shell").count(), 0, "no showcase in a production build")
+    assert.equal(await page.locator(".kit-shell").count(), 0, "no showcase in the production build")
+    assert.equal(await page.locator(".ui-sidebar a[href=\"#/kit\"]").count(), 0, "no showcase in the sidebar")
 
     assert.deepEqual(errors, [], `console errors: ${errors.join(" | ")}`)
   } finally {

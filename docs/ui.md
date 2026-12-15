@@ -1,6 +1,6 @@
 # UI library (`web/src/ui/`)
 
-Effect UI, dark, black and white. Colour is reserved for percentiles (`pctTone`) and wins and losses. The `#/kit` showcase (`web/src/kit/`) shows every component in its states; it is served by `npm run dev` only, a production build leaves it out.
+Effect UI, dark, black and white. Colour is reserved for percentiles (`pctTone`) and wins and losses. The showcase (`web/src/kit/`) shows every component in its states: run `npm run dev` in `web/` and open `#/kit`. It is a development tool, left out of the production build (`import.meta.env.DEV` in `screens/pages.ts`); `npm run captures` builds it in development mode (`dist-kit/`) to take its screenshots.
 
 ## Layout
 
@@ -13,7 +13,7 @@ web/src/
   ui/chart/             chart primitives (scales, polar, marks, axes, hover, legend, frame)
   ui/*.ts               charts (RadarChart, Swarm, Pizza, PercentileBars, Histogram, ScatterChart, MapChart, Heatmap),
                         cards (ShareCard) and PNG export
-  kit/                  the /kit showcase and its sample data
+  kit/                  the #/kit showcase and its sample data (development only)
   data/, screens/       the API and the application's screens, outside the library (see docs/effect-ui.md)
 ```
 
@@ -219,7 +219,7 @@ interface never explains what is obvious to them (no hint under a filter saying 
 column shows). Text appears for a state (empty, error, nothing collected yet) or a value, not to teach.
 
 Every displayed text comes from one typed dictionary: `web/src/i18n/lang/en/` (English, the reference), split by area
-(`ui.ts`, `charts.ts`, `screens.ts`, and `maps.ts`, `kit.ts` loaded with the showcase). A component never writes text:
+(`ui.ts`, `charts.ts`, `screens.ts`, and `maps.ts`, `kit.ts` loaded with the showcase, so absent from the production build). A component never writes text:
 it calls `t("key", { param })`. Numbers and dates follow the language (`num(n, decimals)`, `date(d)` in
 `i18n/index.ts`, built on `Intl`).
 

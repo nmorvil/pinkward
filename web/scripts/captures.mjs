@@ -1,4 +1,5 @@
-// Screenshots of the showcase (/kit) and table performance measures.
+// Screenshots of the showcase (/kit) and table performance measures. The showcase is only in development builds:
+// `npm run captures` builds one in `dist-kit/` first.
 // Run: `cd web && npm run build && node scripts/captures.mjs`.
 // Produces captures/kit-1440.png, kit-1920.png (full page, ×2), kit-table-scroll.png, detail shots,
 // and captures/perf.json.
@@ -7,7 +8,7 @@ import { createServer } from "node:http"
 import { extname, join, normalize } from "node:path"
 import { chromium } from "playwright"
 
-const dist = join(process.cwd(), "dist")
+const dist = join(process.cwd(), "dist-kit")
 const out = join(process.cwd(), "captures")
 mkdirSync(out, { recursive: true })
 const TYPES = {
@@ -196,7 +197,7 @@ if (want("mobile")) {
     await page.keyboard.press("Escape")
     await page.waitForTimeout(300)
     await page.locator("#boutons").scrollIntoViewIfNeeded()
-    await page.getByRole("button", { name: "Follow player" }).tap()
+    await page.getByRole("button", { name: "Follow player" }).first().tap()
     await page.waitForTimeout(700)
     await page.screenshot({ path: join(out, `kit-${w}-tooltip.png`) })
     await page.locator("#radar").scrollIntoViewIfNeeded()
@@ -289,7 +290,7 @@ if (want("detail")) {
   await page.screenshot({ path: join(out, "kit-select-open.png") })
   await page.keyboard.press("Escape")
   await page.locator("#boutons").scrollIntoViewIfNeeded()
-  await page.getByRole("button", { name: "Follow player" }).hover()
+  await page.getByRole("button", { name: "Follow player" }).first().hover()
   await page.waitForTimeout(900)
   await page.screenshot({ path: join(out, "kit-tooltip.png") })
   await ctx.close()
@@ -434,7 +435,7 @@ if (want("screens")) {
   const [a, b] = [players[0].puuid, players[1].puuid]
   const detail = JSON.parse(readFileSync(join(process.cwd(), `src/mock/player/${a}.json`), "utf8"))
   const topChampion = [...detail.champions].sort((x, y) => y.games - x.games)[0].champion_name
-  const base = "http://127.0.0.1:4180/#"
+  const base = "http://127.0.0.1:4180/?mock=1#"
   for (const [w, h, touch] of [[1440, 900, false], [1920, 1080, false], [390, 844, true]]) {
     const shot = async (name, hash, wait, full, act) => {
       const { ctx, page } = await open(w, h, 2, touch, `${base}${hash}`, wait)
