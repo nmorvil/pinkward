@@ -1,0 +1,355 @@
+// End-to-end tests of the built interface on the mock snapshot (`?mock=1`), in a real Chromium.
+// Serves `web/dist`, walks the main journeys at 1440 and 390 px, and fails on any console error or horizontal overflow.
+// `cd web && npm run e2e` .
+import assert from "node:assert/strict"
+import { createReadStream, existsSync, statSync } from "node:fs"
+import { createServer } from "node:http"
+import { extname, join, normalize } from "node:path"
+import { chromium } from "playwright"
+
+const dist = join(process.cwd(), "dist")
+if (!existsSync(join(dist, "index.html"))) throw new Error("web/dist is missing: run `npm run build` first")
+
+const TYPES = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+  ".png": "image/png",
+  ".json": "application/json",
+  ".ico": "image/x-icon"
+}
+const server = createServer((req, res) => {
+  const path = normalize(decodeURIComponent((req.url ?? "/").split("?")[0])).replace(/^(\.\.[/\\])+/, "")
+  let file = join(dist, path)
+  if (!existsSync(file) || statSync(file).isDirectory()) file = join(dist, "index.html")
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" })
+  createReadStream(file).pipe(res)
+})
+const port = await new Promise((resolve, reject) => {
+  server.once("error", reject)
+  server.listen(0, "127.0.0.1", () => resolve(server.address().port))
+})
+const base = `http://127.0.0.1:${port}/?mock=1&lang=en`
+// A transparent pixel for the CommunityDragon champion icons: the suite must not depend on the network.
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  "base64"
+)
+
+const active = (page) => page.locator(".app-main > .app-body:not(.parked)")
+const hashOf = (page) => new URL(page.url()).hash
+
+const until = async (page, probe, message, timeout = 15000) => {
+  const deadline = Date.now() + timeout
+  let last
+  while (Date.now() < deadline) {
+    try {
+      last = await probe()
+      if (last) return last
+    } catch (error) {
+      last = error.message
+    }
+    await page.waitForTimeout(80)
+  }
+  throw new Error(`Timed out: ${message} (last: ${String(last)})`)
+}
+
+const counts = async (page) => {
+  const text = await active(page).locator(".app-foot").textContent({ timeout: 500 })
+  const m = text?.match(/([\d,]+)\s+of\s+([\d,]+)\s+players/)
+  return m === null || m === undefined
+    ? null
+    : { shown: Number(m[1].replaceAll(",", "")), total: Number(m[2].replaceAll(",", "")) }
+}
+
+const checkNoOverflow = async (page, label) => {
+  const overflow = await page.evaluate(() => ({
+    document: document.documentElement.scrollWidth - innerWidth,
+    body: document.body.scrollWidth - innerWidth
+  }))
+  assert.ok(
+    overflow.document <= 0 && overflow.body <= 0,
+    `${label}: horizontal overflow ${JSON.stringify(overflow)}`
+  )
+}
+
+const openContext = async (browser, viewport, mobile = false) => {
+  const ctx = await browser.newContext({
+    viewport,
+    deviceScaleFactor: mobile ? 2 : 1,
+    locale: "en-US",
+    ...(mobile ? { isMobile: true, hasTouch: true } : {})
+  })
+  await ctx.route(
+    "https://raw.communitydragon.org/**",
+    (route) => route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG })
+  )
+  const page = await ctx.newPage()
+  const errors = []
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`))
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(`console: ${m.text().slice(0, 300)}`)
+  })
+  return { ctx, page, errors }
+}
+
+const waitScouting = (page) => page.waitForSelector(".app-main > .app-body:not(.parked) .ui-dt-row", { timeout: 20000 })
+
+const waitPlayer = (page) =>
+  page.waitForSelector(".app-main > .app-body:not(.parked) .pl:not(.pending) .ui-panel-title", {
+    timeout: 20000
+  })
+
+const waitWatchRow = (page) =>
+  until(page, async () => (await active(page).locator(".ui-dt-row").count()) > 0, "watchlist rows")
+
+const pickCompare = async (page) => {
+  await active(page).getByRole("button", { name: "Compare", exact: true }).click()
+  await page.waitForSelector(".ui-cmd", { timeout: 10000 })
+  await page.locator(".ui-cmd input").fill("meow")
+  await page.locator(".ui-cmd-row").filter({ hasText: "meow#hzl" }).click()
+  await until(page, async () => hashOf(page).startsWith("#/compare/"), "comparison route")
+  await page.waitForSelector(".app-main > .app-body:not(.parked) .app-page.compare .app-head.compact", {
+    timeout: 20000
+  })
+  await until(
+    page,
+    async () => (await active(page).locator(".app-page.compare .app-head.compact").count()) === 2,
+    "two compared players"
+  )
+  await until(page, async () => (await active(page).locator("#radar").count()) > 0, "comparison radar")
+}
+
+const runDesktop = async (browser) => {
+  const { ctx, page, errors } = await openContext(browser, { width: 1440, height: 900 })
+  try {
+    await page.goto(`${base}#/`, { waitUntil: "load" })
+    await waitScouting(page)
+    const initial = await until(page, () => counts(page), "scouting counts")
+    assert.ok(initial.total > 0, "scouting should list players")
+    assert.ok((await active(page).locator(".ui-dt-row").count()) > 0, "scouting should show rows")
+    await checkNoOverflow(page, "scouting 1440")
+
+    // Role filter.
+    await active(page).getByRole("button", { name: "Add a filter" }).click()
+    await page.locator(".ui-menu").getByText("Role: Mid", { exact: true }).click()
+    const role = await until(
+      page,
+      async () => {
+        const c = await counts(page)
+        return c !== null && c.total < initial.total && c.total > 0 ? c : null
+      },
+      "role filter reduces the list"
+    )
+    assert.match(hashOf(page), /role=MID(&|$)/)
+    assert.ok(await active(page).locator(".ui-chip", { hasText: "Mid" }).count() > 0, "role chip")
+
+    // Rank filter (the mock snapshot is all Challenger, so Diamond empties the list).
+    await active(page).getByRole("button", { name: "Add a filter" }).click()
+    await page.locator(".ui-menu").getByText("Rank: Diamond", { exact: true }).click()
+    const rank = await until(
+      page,
+      async () => {
+        const c = await counts(page)
+        return c !== null && c.total < role.total ? c : null
+      },
+      "rank filter reduces the list"
+    )
+    assert.equal(rank.total, 0)
+    assert.match(hashOf(page), /tier=DIAMOND/)
+    assert.ok(await active(page).locator(".ui-chip", { hasText: "Diamond" }).count() > 0, "rank chip")
+    await active(page).getByRole("button", { name: "Remove filter Rank" }).click()
+    await until(page, async () => (await counts(page))?.total === role.total, "rank filter removed")
+
+    // LP filter: add a preset, then raise its minimum to 4000 in the chip panel.
+    await active(page).getByRole("button", { name: "Add a filter" }).click()
+    await page.locator(".ui-menu").getByText("LP: 500 and above", { exact: true }).click()
+    await until(page, async () => hashOf(page).includes("lp=500-"), "LP filter in the address")
+    await active(page).getByRole("button", { name: "Edit filter LP: 500 and above" }).click()
+    const lpInput = page.locator("input[aria-label=\"Minimum LP\"]")
+    await lpInput.waitFor({ state: "visible", timeout: 5000 })
+    await lpInput.fill("4000")
+    const lp = await until(
+      page,
+      async () => {
+        const c = await counts(page)
+        return c !== null && c.total < role.total && c.total > 0 ? c : null
+      },
+      "LP filter reduces the list"
+    )
+    assert.match(hashOf(page), /lp=4000-/)
+    assert.ok(await active(page).locator(".ui-chip", { hasText: "LP" }).count() > 0, "LP chip")
+    await page.keyboard.press("Escape")
+
+    // Reload: the same filters and list come back from the address.
+    const addressBefore = page.url()
+    const hashBefore = hashOf(page)
+    await page.reload({ waitUntil: "load" })
+    await waitScouting(page)
+    await until(page, async () => (await counts(page))?.total === lp.total, "filters restored after reload")
+    assert.equal(hashOf(page), hashBefore)
+    assert.equal(page.url(), addressBefore)
+    assert.ok(await active(page).locator(".ui-chip", { hasText: "Mid" }).count() > 0, "role chip after reload")
+    assert.ok(await active(page).locator(".ui-chip", { hasText: "LP" }).count() > 0, "LP chip after reload")
+
+    // Open a player sheet and change the period.
+    const playerName = (await active(page).locator(".ui-dt-row .ui-player-name").first().textContent()).trim()
+    await active(page).locator(".ui-dt-row .ui-player-name").first().click()
+    await until(page, async () => hashOf(page).startsWith("#/player/"), "player route")
+    await waitPlayer(page)
+    const player = active(page)
+    assert.ok((await player.locator("h1").first().innerText()).includes(playerName), "player sheet name")
+    await checkNoOverflow(page, "player 1440")
+    await player.getByRole("radio", { name: "7 d", exact: true }).click()
+    await until(
+      page,
+      async () =>
+        (await player.getByRole("radio", { name: "7 d", exact: true }).getAttribute("aria-checked")) === "true",
+      "player period updated"
+    )
+    await until(page, async () => (await player.locator(".pl:not(.pending)").count()) > 0, "player sheet settled")
+
+    // Watch the player, then see them on the Watchlist screen.
+    await player.getByRole("button", { name: "Watch", exact: true }).click()
+    await until(
+      page,
+      async () => (await player.locator("button.pl-watch").getAttribute("aria-pressed")) === "true",
+      "player watched"
+    )
+    await until(
+      page,
+      () =>
+        page.evaluate(() => {
+          try {
+            const raw = JSON.parse(localStorage.getItem("pinkward.watchlist") ?? "null")
+            return raw?.pinkward === "watchlist" && Array.isArray(raw.players) && raw.players.length === 1
+          } catch {
+            return false
+          }
+        }),
+      "watchlist stored"
+    )
+    await page.locator(".ui-sidebar a[href=\"#/watch\"]").click()
+    await until(page, async () => hashOf(page) === "#/watch", "watchlist route")
+    await page.waitForSelector(".app-main > .app-body:not(.parked) .app-page.watch", { timeout: 10000 })
+    await waitWatchRow(page)
+    const watchText = await active(page).locator(".ui-dt-row").first().innerText()
+    assert.ok(watchText.includes(playerName), `watchlist shows ${playerName}: ${watchText.slice(0, 120)}`)
+    await checkNoOverflow(page, "watch 1440")
+
+    // Open the comparison from the sheet.
+    await active(page).locator(".ui-dt-row .ui-player-name").first().click()
+    await until(page, async () => hashOf(page).startsWith("#/player/"), "player route from watchlist")
+    await waitPlayer(page)
+    await pickCompare(page)
+    await until(page, async () => (await active(page).locator(".ui-skeleton").count()) === 0, "comparison loaded")
+    await checkNoOverflow(page, "compare 1440")
+
+    // Command palette: open with Ctrl+K, pick a screen, then close with Escape.
+    await page.keyboard.press("Control+k")
+    await page.waitForSelector(".ui-cmd", { timeout: 10000 })
+    assert.equal(await page.locator(".ui-cmd input").getAttribute("placeholder"), "Player or screen")
+    await page.keyboard.type("Scouting")
+    await until(
+      page,
+      async () => (await page.locator(".ui-cmd-row").filter({ hasText: "Scouting" }).count()) > 0,
+      "palette result"
+    )
+    await page.locator(".ui-cmd-row").filter({ hasText: "Scouting" }).click()
+    await page.waitForSelector(".app-main > .app-body:not(.parked) .app-page.scouting", { timeout: 10000 })
+    await waitScouting(page)
+    await page.keyboard.press("Control+k")
+    await page.waitForSelector(".ui-cmd", { timeout: 10000 })
+    await page.keyboard.press("Escape")
+    await until(page, async () => (await page.locator(".ui-cmd").count()) === 0, "palette closed with Escape")
+
+    assert.deepEqual(errors, [], `console errors: ${errors.join(" | ")}`)
+  } finally {
+    await ctx.close()
+  }
+}
+
+const runMobile = async (browser) => {
+  const { ctx, page, errors } = await openContext(browser, { width: 390, height: 844 }, true)
+  try {
+    await page.goto(`${base}#/`, { waitUntil: "load" })
+    await waitScouting(page)
+    const initial = await until(page, () => counts(page), "mobile scouting counts")
+    assert.ok(initial.total > 0, "mobile scouting should list players")
+    await checkNoOverflow(page, "scouting 390")
+
+    // A filter chip also fits at 390.
+    await active(page).getByRole("button", { name: "Add a filter" }).click()
+    await page.locator(".ui-menu").getByText("Role: Mid", { exact: true }).click()
+    await until(
+      page,
+      async () => {
+        const c = await counts(page)
+        return c !== null && c.total < initial.total && c.total > 0
+      },
+      "mobile role filter"
+    )
+    await checkNoOverflow(page, "scouting filtered 390")
+
+    const playerName = (await active(page).locator(".ui-dt-row .ui-player-name").first().textContent()).trim()
+    await active(page).locator(".ui-dt-row .ui-player-name").first().click()
+    await until(page, async () => hashOf(page).startsWith("#/player/"), "mobile player route")
+    await waitPlayer(page)
+    await checkNoOverflow(page, "player 390")
+    const player = active(page)
+    await player.getByRole("radio", { name: "7 d", exact: true }).click()
+    await until(
+      page,
+      async () =>
+        (await player.getByRole("radio", { name: "7 d", exact: true }).getAttribute("aria-checked")) === "true",
+      "mobile player period"
+    )
+    await player.getByRole("button", { name: "Watch", exact: true }).click()
+    await until(
+      page,
+      async () => (await player.locator("button.pl-watch").getAttribute("aria-pressed")) === "true",
+      "mobile player watched"
+    )
+
+    await pickCompare(page)
+    await checkNoOverflow(page, "compare 390")
+
+    // The sidebar is a drawer on a phone: the palette reaches the watchlist screen.
+    await page.keyboard.press("Control+k")
+    await page.waitForSelector(".ui-cmd", { timeout: 10000 })
+    await checkNoOverflow(page, "palette 390")
+    await page.locator(".ui-cmd input").fill("Watchlist")
+    await page.locator(".ui-cmd-row").filter({ hasText: "Watchlist" }).click()
+    await until(page, async () => hashOf(page).startsWith("#/watch"), "mobile watchlist route")
+    await page.waitForSelector(".app-main > .app-body:not(.parked) .app-page.watch", { timeout: 10000 })
+    await waitWatchRow(page)
+    assert.ok(
+      (await active(page).locator(".ui-dt-row").first().innerText()).includes(playerName),
+      "mobile watchlist shows the watched player"
+    )
+    await checkNoOverflow(page, "watch 390")
+
+    assert.deepEqual(errors, [], `console errors: ${errors.join(" | ")}`)
+  } finally {
+    await ctx.close()
+  }
+}
+
+let browser
+try {
+  browser = await chromium.launch()
+  const started = Date.now()
+  await runDesktop(browser)
+  await runMobile(browser)
+  console.log(`e2e ok in ${((Date.now() - started) / 1000).toFixed(1)} s`)
+} catch (error) {
+  console.error(`e2e failed: ${error.stack ?? error}`)
+  process.exitCode = 1
+} finally {
+  if (browser !== undefined) await browser.close().catch(() => {})
+  await new Promise((resolve) => server.close(resolve))
+}

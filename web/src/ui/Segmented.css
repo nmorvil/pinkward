@@ -1,0 +1,18 @@
+.ui-seg {
+  display: inline-flex; padding: 2px; gap: 2px;
+  border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface-1);
+}
+.ui-seg-opt {
+  flex: none; height: var(--seg-h); padding: 0 var(--s3); border-radius: var(--r-sm); white-space: nowrap;
+  color: var(--ink-2); font-size: var(--text-sm); font-weight: var(--w-medium); line-height: 1;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+.ui-seg.sm .ui-seg-opt { height: calc(var(--seg-h) - 4px); padding: 0 var(--s2); font-size: var(--text-xs); }
+.ui-seg-opt:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
+.ui-seg-opt[aria-checked="true"] { background: var(--active); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ui-seg-opt:disabled { opacity: 0.4; }
+/* Only as wide as its options, never the width of the page (flex column, grid). */
+.ui-seg { width: fit-content; align-self: flex-start; justify-self: start; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+@media (pointer: coarse) {
+  .ui-seg-opt, .ui-seg.sm .ui-seg-opt { height: var(--seg-h); min-width: var(--seg-h); }
+}

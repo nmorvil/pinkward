@@ -1,0 +1,89 @@
+/* The shell and the page layouts of the screens. Every value comes from the tokens. */
+.app { display: flex; height: 100dvh; background: var(--bg); }
+.app .ui-sidebar { height: auto; flex: none; }
+.app-main { flex: 1; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+/* The table and the other screen share one place: the one not shown stays laid out and drawn, hidden (`parked`,
+   see `App.ts`), so showing it again costs neither a layout nor a paint of its content. Each is its own layer
+   (`will-change`): showing and hiding is the compositor's work. Nothing inherited changes (no `visibility`, no
+   `pointer-events`): that would compute the style of every element again. The screen shown is above, and takes the
+   clicks. Opaque (`--bg`, the page's): text in a transparent layer loses its subpixel smoothing. */
+.app-main > .app-body { grid-area: 2 / 1; position: relative; z-index: 1; will-change: opacity; background: var(--bg); }
+.app-main > .app-body.parked { opacity: 0; z-index: 0; }
+.app-body { --page-x: var(--s6); --page-top: var(--s4); flex: 1; min-height: 0; overflow-y: auto; padding: var(--page-top) var(--page-x) var(--s8); }
+.app-body.fill { overflow: hidden; display: flex; flex-direction: column; padding-bottom: var(--s4); }
+.app-page { width: 100%; max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s4); }
+.app-page.fill { max-width: none; flex: 1; min-height: 0; gap: var(--s3); }
+.app-page.fill .ui-dt { flex: 0 1 auto; height: auto; min-height: 0; max-height: 100%; }
+.app-tools { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
+.app-tools .ui-search { flex: 1; max-width: 360px; min-width: 200px; }
+
+.app-head { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; }
+.app-head.compact { flex-wrap: nowrap; align-items: flex-start; gap: var(--s3); }
+.app-head-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s1); }
+.app-head h1 { font-size: var(--text-2xl); display: flex; align-items: baseline; gap: var(--s2); flex-wrap: wrap; }
+.app-head h2 { font-size: var(--text-lg); display: flex; align-items: baseline; gap: var(--s2); flex-wrap: wrap; overflow-wrap: anywhere; }
+.app-head-meta { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; }
+.app-head-actions { display: flex; gap: var(--s2); }
+.app-card { width: 100%; max-width: 420px; margin: 0 auto var(--s3); border: 1px solid var(--line-strong); border-radius: var(--r); overflow: hidden; }
+.app-page .ui-section { padding: var(--s6) 0 0; }
+.app-page .ui-panel { gap: var(--s3); }
+
+@media (max-width: 899px) {
+  .app-body { --page-x: var(--s4); --page-top: var(--s3); padding-bottom: var(--s6); }
+}
+@media (max-width: 600px) {
+  .app-body { --page-x: var(--s2); --page-top: var(--s2); }
+  .app-head h1 { font-size: var(--text-xl); }
+  .app-head-actions { width: 100%; }
+  .app-head-actions .ui-btn { flex: 1; }
+}
+.app-page .ui-grid { align-items: start; }
+.app-radar { width: 100%; max-width: 560px; margin: 0 auto; }
+@media (min-width: 1600px) { .app-radar { max-width: 680px; } }
+
+/* Scouting footer: how many rows are loaded, and the way to load more. */
+.app-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex: none; margin-top: auto; }
+
+/* Player sheet: key figures, the filter bar, then rows whose blocks have the same height. */
+.app-page.player, .app-page.compare { max-width: 1480px; }
+.pl { display: flex; flex-direction: column; gap: var(--s4); transition: opacity var(--t); }
+.pl.pending { opacity: var(--stale-opacity); transition-delay: var(--stale-delay); }
+.pl .ui-panel > .ui-btn { align-self: flex-start; }
+.pl-fill { gap: var(--s4); }
+.pl-fill > .ui-panel { flex: 1; }
+/* Pizza: centered in its block, which is as tall as "In brief" next to it. */
+.pl .ui-split .ui-panel:has(.ui-chart-svg.pizza) { justify-content: center; }
+.pl-brief { display: flex; flex-direction: column; justify-content: space-between; gap: var(--s5); flex: 1; }
+.pl-brief-col { display: flex; flex-direction: column; justify-content: space-between; gap: var(--s3); flex: 1; min-width: 0; }
+.pl-lp-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.pl-lp-cell { font-variant-numeric: tabular-nums; }
+.pl-lp-cell.up { color: var(--win); }
+.pl-lp-cell.down { color: var(--loss); }
+@media (max-width: 480px) {
+  .pl-lp-stats { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+}
+.app-page .ui-section > .ui-btn { align-self: flex-start; }
+.app-tools-side { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.app-page > .ui-seg, .app-page > .ui-filterbar, .app-page > .app-tools { flex: none; }
+
+/* The player cell of a table with its star at the end. */
+.sc-player { display: flex; align-items: center; gap: var(--s1); min-width: 0; width: 100%; }
+.sc-player > .ui-player, .sc-player > .ui-player-stack { flex: 1; min-width: 0; }
+
+/* Watchlist */
+.app-page.fill.watch { max-width: 1480px; }
+.watch .app-head-actions { flex-wrap: wrap; }
+.wl-moves { display: inline-flex; align-items: center; gap: var(--s3); min-width: 0; overflow: hidden; }
+.pl-watch[aria-pressed="true"] .ui-icon { fill: currentColor; }
+@media (max-width: 700px) {
+  .app-page.scouting .ui-dt:has(.sc-player) { --dt-first: 176px; }
+}
+
+/* Riot's required legal notice: visible at the bottom of every screen. */
+.app-legal {
+  grid-area: 3 / 1; padding: var(--s2) var(--s4); border-top: 1px solid var(--line);
+  background: var(--surface-1); color: var(--ink-3); font-size: var(--text-xs); line-height: 1.45;
+  text-align: center;
+}
+.kit-shell { display: flex; flex-direction: column; min-height: 100dvh; }
+.kit-shell > .kit { flex: 1; }

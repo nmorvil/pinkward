@@ -1,0 +1,33 @@
+/* Columns flow the sections: no hole under a short section. Not `column-count`, whose balancing lays the grid out
+   several times: the sections wrap down columns of the balanced height, which `MetricGrid.ts` computes
+   (`--mgrid-h2`, `--mgrid-h3`). A row has a fixed height and a section does not reach out (containment). */
+.ui-mgrid-group { display: flex; flex-direction: column; min-width: 0; margin-bottom: var(--s6); contain: layout style; }
+.ui-mgrid-head { border-bottom-color: var(--line-strong); }
+.ui-mgrid-head .ui-mgrid-label { color: var(--ink-2); }
+.ui-mgrid-head .ui-mgrid-value, .ui-mgrid-head .ui-mgrid-games { font-size: var(--text-xs); color: var(--ink-3); }
+.ui-mgrid-pct { text-align: right; }
+.ui-mgrid-head:hover { background: none; }
+.ui-mgrid-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 112px 44px; align-items: center; column-gap: var(--s3);
+  height: var(--row-h); border-bottom: 1px solid var(--line); contain: size layout style;
+}
+.ui-mgrid-row:hover { background: var(--surface-1); }
+.ui-mgrid-label { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-mgrid-value { text-align: right; font-size: var(--text-sm); white-space: nowrap; }
+.ui-mgrid-games { text-align: right; color: var(--ink-3); font-size: var(--text-xs); }
+.ui-mgrid .ui-pct .ui-ptrack.sm { width: 56px; }
+@media (min-width: 1000px) {
+  .ui-mgrid {
+    display: flex; flex-flow: column wrap; align-content: flex-start; row-gap: var(--s6); column-gap: var(--s8);
+    height: var(--mgrid-h2); margin-bottom: -1px; /* the pixel of slack of the height (`MetricGrid.ts`) */
+  }
+  .ui-mgrid-group { margin-bottom: 0; width: calc((100% - var(--s8)) / 2); }
+}
+@media (min-width: 1700px) {
+  .ui-mgrid { height: var(--mgrid-h3); }
+  .ui-mgrid-group { width: calc((100% - 2 * var(--s8)) / 3); }
+}
+@media (max-width: 600px) {
+  .ui-mgrid-row { grid-template-columns: minmax(0, 1fr) auto 96px; }
+  .ui-mgrid-games { display: none; }
+}

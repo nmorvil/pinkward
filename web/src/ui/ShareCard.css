@@ -1,0 +1,19 @@
+/* The card: an SVG 1080 wide. The same rules serve the export (they are copied into the image). */
+.ui-card { display: block; width: 100%; height: auto; font-family: var(--font); --chart-zoom: var(--card-zoom); }
+.ui-card-bg { fill: var(--bg); }
+.ui-card-role { color: var(--ink); }
+.ui-card-name { fill: var(--ink); font-size: 40px; font-weight: 600; letter-spacing: -0.01em; }
+.ui-card-tag { fill: var(--ink-3); font-weight: 400; }
+.ui-card-meta { fill: var(--ink-3); font-size: 24px; }
+.ui-card-rank { font-family: var(--mono); fill: var(--ink); }
+.ui-card-rank .tier { font-size: 38px; font-weight: 600; }
+.ui-card-rank .lp { fill: var(--ink-3); font-size: 26px; }
+.ui-card-rule { stroke: var(--line-strong); stroke-width: 1; }
+.ui-card-context { fill: var(--ink-2); font-size: 26px; }
+.ui-card-logo { fill: var(--ink); }
+.ui-card-logo-p { fill: var(--on-primary); font-size: 26px; font-weight: 600; }
+.ui-card-sign { fill: var(--ink); font-size: 30px; font-weight: 600; letter-spacing: -0.01em; }
+.ui-export-root { font-family: var(--font); }
+
+.ui-export { display: inline-flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.ui-export-note { color: var(--ink-3); font-size: var(--text-sm); }

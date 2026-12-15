@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pinkward: architecture and limits</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #2a2f3a; --text: #e6e8ee; --mute: #9aa3b2;
+    --pink: #ff5fa2; --blue: #5fb4ff; --green: #4fd18b; --amber: #f5b942; --red: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 40px 28px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h1 span { color: var(--pink); }
+  h2 { font-size: 19px; margin: 44px 0 14px; }
+  .sub { color: var(--mute); margin: 0 0 28px; }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--text); }
+  .legend { display: flex; gap: 22px; flex-wrap: wrap; color: var(--mute); font-size: 13px; margin-top: 10px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--mute); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  td:first-child { white-space: nowrap; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; }
+  .hi { background: #3a1b1f; color: var(--red); }
+  .mid { background: #3a2f17; color: var(--amber); }
+  .lo { background: #173325; color: var(--green); }
+  .n { color: var(--pink); font-weight: 600; }
+  .note { color: var(--mute); font-size: 13px; margin-top: 14px; }
+</style>
+</head>
+<body>
+<main>
+<h1><span>Pinkward</span>: architecture and limits</h1>
+<p class="sub">One Rust binary, flat Parquet tables, a folder of SQL run by DuckDB. The same code runs self-hosted and as the hosted version with our production key.</p>
+
+<svg viewBox="0 0 1120 640" role="img" aria-label="Architecture diagram">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5c6577"/></marker>
+  </defs>
+  <style>
+    .box { fill: #171a21; stroke: #2a2f3a; stroke-width: 1.5; }
+    .ext { fill: #12151b; stroke: #3a4150; stroke-dasharray: 5 4; stroke-width: 1.5; }
+    .bin { fill: none; stroke: #ff5fa2; stroke-width: 1.5; stroke-dasharray: 2 0; }
+    .fork { fill: #1d1520; stroke: #ff5fa2; stroke-width: 1.5; }
+    .store { fill: #141c24; stroke: #5fb4ff; stroke-width: 1.5; }
+    .arrow { stroke: #5c6577; stroke-width: 1.6; fill: none; marker-end: url(#a); }
+    .t { font-size: 15px; font-weight: 650; }
+    .s { font-size: 12.5px; fill: #9aa3b2; }
+    .lim { fill: #ff6b6b; }
+    .limt { font-size: 12px; font-weight: 700; fill: #0f1115; }
+    .cap { font-size: 12px; fill: #9aa3b2; letter-spacing: .05em; }
+  </style>
+
+  <!-- Sources -->
+  <text x="20" y="28" class="cap">SOURCES</text>
+  <rect x="20" y="40" width="220" height="150" rx="10" class="ext"/>
+  <text x="36" y="68" class="t">Riot API</text>
+  <text x="36" y="92" class="s">account-v1 (Riot ID → PUUID)</text>
+  <text x="36" y="110" class="s">league-v4 (ranks, Master+ ladder)</text>
+  <text x="36" y="128" class="s">match-v5: match + timeline</text>
+  <text x="36" y="146" class="s">platform routing (euw1)</text>
+  <text x="36" y="164" class="s">and region (europe)</text>
+  <circle cx="232" cy="48" r="12" class="lim"/><text x="232" y="52" text-anchor="middle" class="limt">1</text>
+
+  <rect x="20" y="214" width="220" height="80" rx="10" class="ext"/>
+  <text x="36" y="242" class="t">Data Dragon / CDragon</text>
+  <text x="36" y="264" class="s">champions, items, icons, patches</text>
+
+  <!-- Binary frame -->
+  <rect x="290" y="14" width="590" height="470" rx="14" class="bin"/>
+  <text x="308" y="38" class="cap" style="fill:#ff5fa2">RUST BINARY "pinkward" (a single service)</text>
+
+  <!-- Collect -->
+  <rect x="310" y="54" width="250" height="136" rx="10" class="box"/>
+  <text x="326" y="80" class="t">collect</text>
+  <text x="326" y="102" class="s">prioritized task queue:</text>
+  <text x="326" y="119" class="s">tracked lists, then the ladder</text>
+  <text x="326" y="136" class="s">rate limiter driven by Riot headers</text>
+  <text x="326" y="153" class="s">backs off on 429 / 5xx (Retry-After)</text>
+  <text x="326" y="170" class="s">flattens every response in Rust</text>
+
+  <!-- Transform -->
+  <rect x="610" y="54" width="250" height="136" rx="10" class="box"/>
+  <text x="626" y="80" class="t">transform</text>
+  <text x="626" y="102" class="s">runs transforms/*.sql</text>
+  <text x="626" y="119" class="s">dependencies read from the SQL</text>
+  <text x="626" y="136" class="s">optional incremental models</text>
+  <text x="626" y="153" class="s">percentiles against role peers</text>
+  <text x="626" y="170" class="s">--watch for live editing</text>
+  <circle cx="852" cy="62" r="12" class="lim"/><text x="852" y="66" text-anchor="middle" class="limt">5</text>
+
+  <!-- Storage -->
+  <rect x="310" y="226" width="250" height="110" rx="10" class="store"/>
+  <text x="326" y="252" class="t">Flat tables: riot/</text>
+  <text x="326" y="274" class="s">every Riot field, typed</text>
+  <text x="326" y="291" class="s">zstd Parquet, ~37 KB/match</text>
+  <text x="326" y="308" class="s">no JSON stored</text>
+  <circle cx="552" cy="234" r="12" class="lim"/><text x="552" y="238" text-anchor="middle" class="limt">4</text>
+
+  <rect x="610" y="226" width="250" height="110" rx="10" class="store"/>
+  <text x="626" y="252" class="t">pinkward.duckdb</text>
+  <text x="626" y="274" class="s">collection state</text>
+  <text x="626" y="291" class="s">computed tables + metrics</text>
+  <text x="626" y="308" class="s">one file, ~12 MB</text>
+
+  <!-- Serve -->
+  <rect x="310" y="372" width="550" height="92" rx="10" class="box"/>
+  <text x="326" y="398" class="t">serve</text>
+  <text x="326" y="420" class="s">JSON HTTP API: players, matches, metrics, metric catalog</text>
+  <text x="326" y="438" class="s">also serves the built front end (web/dist); team workspaces in the hosted version</text>
+
+  <!-- Fork points -->
+  <text x="920" y="28" class="cap">WHAT A CLUB CHANGES</text>
+  <rect x="920" y="40" width="180" height="70" rx="10" class="fork"/>
+  <text x="936" y="66" class="t">transforms/</text>
+  <text x="936" y="88" class="s">one file = one table</text>
+
+  <rect x="920" y="124" width="180" height="70" rx="10" class="fork"/>
+  <text x="936" y="150" class="t">metrics/</text>
+  <text x="936" y="172" class="s">appears in the UI</text>
+
+  <rect x="920" y="208" width="180" height="70" rx="10" class="fork"/>
+  <text x="936" y="234" class="t">pinkward.toml</text>
+  <text x="936" y="256" class="s">regions, players, pace</text>
+
+  <rect x="920" y="292" width="180" height="70" rx="10" class="fork"/>
+  <text x="936" y="318" class="t">web/</text>
+  <text x="936" y="340" class="s">Effect UI front end</text>
+
+  <!-- Users -->
+  <text x="20" y="530" class="cap">TWO WAYS TO USE IT</text>
+  <rect x="20" y="542" width="500" height="80" rx="10" class="box"/>
+  <text x="36" y="568" class="t">Self-hosted: docker compose up</text>
+  <text x="36" y="590" class="s">your own Riot key, machine and fork; ideal for a club</text>
+  <circle cx="512" cy="550" r="12" class="lim"/><text x="512" y="554" text-anchor="middle" class="limt">2</text>
+
+  <rect x="560" y="542" width="540" height="80" rx="10" class="box"/>
+  <text x="576" y="568" class="t">Hosted (domain to be chosen)</text>
+  <text x="576" y="590" class="s">our production key, shared by all; team workspaces</text>
+  <circle cx="1092" cy="550" r="12" class="lim"/><text x="1092" y="554" text-anchor="middle" class="limt">1</text>
+  <circle cx="1064" cy="550" r="12" class="lim"/><text x="1064" y="554" text-anchor="middle" class="limt">8</text>
+
+  <!-- Arrows -->
+  <path d="M240 115 H310" class="arrow"/>
+  <path d="M240 254 C275 254 275 160 310 160" class="arrow"/>
+  <path d="M435 190 V226" class="arrow"/>
+  <path d="M560 281 H610" class="arrow"/>
+  <path d="M735 226 V190" class="arrow"/>
+  <path d="M735 190 V226" class="arrow" style="opacity:0"/>
+  <path d="M735 336 V372" class="arrow"/>
+  <path d="M920 75 H880" class="arrow"/>
+  <path d="M920 159 H880" class="arrow"/>
+  <path d="M920 327 C895 327 895 410 860 410" class="arrow"/>
+  <path d="M270 542 V500 H585 V464" class="arrow"/>
+  <path d="M830 542 V500 H585" class="arrow" style="marker-end:none"/>
+</svg>
+<div class="legend">
+  <span><i style="background:#ff5fa2"></i>changed by a fork</span>
+  <span><i style="background:#5fb4ff"></i>storage (one Docker volume)</span>
+  <span><i style="background:#3a4150"></i>external</span>
+  <span><i style="background:#ff6b6b;border-radius:99px"></i>limit, detailed below</span>
+</div>
+
+<h2>Limits</h2>
+<table>
+  <tr><th>#</th><th>Limit</th><th>Numbers</th><th>Planned answer</th><th>Severity</th></tr>
+  <tr><td class="n">1</td><td>Riot API rate, production key</td>
+      <td>Read from our key on 2026-12-13: 500 req / 10 s and 30,000 / 10 min per region. Per method: 2,000 / 10 s for match-v5, 1,000 / min for account-v1. The binding limit is 30,000 / 10 min (50 req/s). A match costs 2 calls (match + timeline): at most 15,000 matches / 10 min.</td>
+      <td>Plenty for tracked lists. In the hosted version the budget is shared: a prioritized queue with per-workspace quotas, tracked lists before the ladder.</td>
+      <td><span class="tag mid">medium</span></td></tr>
+  <tr><td class="n">2</td><td>Self-hosted key</td>
+      <td>Personal key: 100 req / 2 min, about 25 matches a minute. Development key: same limit, expires every 24 h.</td>
+      <td>Self-hosting tracks lists (a team, 50 players), not the whole ladder. A first 30-day collection of 50 players takes about an hour. A development key is rejected at startup with a clear message.</td>
+      <td><span class="tag mid">medium</span></td></tr>
+  <tr><td class="n">3</td><td>PUUIDs are encrypted per key</td>
+      <td>The same player has a different PUUID under two different keys.</td>
+      <td>A self-hosted lab and the hosted one cannot be merged. Player lists are exchanged as Riot IDs and resolved with each lab's own key.</td>
+      <td><span class="tag lo">low</span></td></tr>
+  <tr><td class="n">4</td><td>Storage</td>
+      <td>Measured: 37 KB per match as flat Parquet (raw JSON was 67 KB). The Master+ EUW ladder plays about 20 to 30,000 matches a day: 0.7 to 1.1 GB a day.</td>
+      <td>Tracked lists first in the hosted version; the full ladder later, with a retention setting. Watch the server's disk.</td>
+      <td><span class="tag mid">medium</span></td></tr>
+  <tr><td class="n">5</td><td>DuckDB: a single writer</td>
+      <td>Only one process can write. A full transform takes 0.9 s on 1,478 matches today.</td>
+      <td>Collection, transforms and the API share one process. Incremental models exist for when full passes get slow.</td>
+      <td><span class="tag lo">low</span></td></tr>
+  <tr><td class="n">6</td><td>History available from Riot</td>
+      <td>Match ids come in pages of 100; old matches and timelines are not kept forever.</td>
+      <td>We keep our own history from the day a player is tracked: a 6-month view needs 6 months of tracking.</td>
+      <td><span class="tag lo">low</span></td></tr>
+  <tr><td class="n">7</td><td>Riot data quality</td>
+      <td>Empty or wrong teamPosition, remakes, bot lane to compare as a duo, patch changes.</td>
+      <td>Handled in the staging SQL (remakes under 4 min dropped, patch kept on every match).</td>
+      <td><span class="tag lo">low</span></td></tr>
+  <tr><td class="n">8</td><td>Riot policies for the hosted version</td>
+      <td>A production key is tied to the product registered on the developer portal.</td>
+      <td>Check that the registered application covers Pinkward, register it otherwise. Riot IDs change: everything is keyed by PUUID.</td>
+      <td><span class="tag hi">to check</span></td></tr>
+  <tr><td class="n">9</td><td>Server of the hosted version</td>
+      <td>It shares a server with other production services.</td>
+      <td>Capped DuckDB memory (memory_limit), capped container, temporary files outside /tmp.</td>
+      <td><span class="tag mid">medium</span></td></tr>
+</table>
+<p class="note">Rate limits were read from Riot's response headers on 2026-12-13. Storage figures were measured on 1,478 Challenger EUW matches.</p>
+</main>
+</body>
+</html>

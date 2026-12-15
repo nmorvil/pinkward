@@ -1,0 +1,72 @@
+label = "Pinkward rating"
+description = "Weighted mean of the role's key percentiles, 0-100 (50 = average of the role)"
+
+[i18n.fr]
+label = "Note Pinkward"
+description = "Moyenne pondérée des percentiles clés du rôle, de 0 à 100 (50 = moyenne du rôle)"
+
+# Weights are relative: only their ratio matters. Each metric enters as its percentile against the
+# role's peers, oriented by the metric's `direction` (more deaths = lower percentile).
+#
+# Left out on purpose:
+# - every metric with `direction: none` (the engine refuses them here): damage taken, first back,
+#   jungle share... they describe a style, not a result;
+# - player-grain profile metrics (tilt, throws, fatigue...) : they rest on whole histories and say
+#   little about one role's recent play;
+# - phase splits (early / mid / late) and minute-10 metrics, redundant with the total they add up to
+#   and noisier (fewer events per game);
+# - rare events (multi-kills, first baron, solo kills): one game decides them.
+#
+# Tuned on impact, not on win rate (docs/ratings-impact.md, 15/12/2026): win rate follows the
+# teammates, while win probability added (WPA) is stable from one period to the next and does not
+# move with them. The weights keep the metrics that predict a player's future WPA in each role:
+# WPA itself, dying less, lane leads, presence in kills. Vision and objective presence predict
+# neither impact nor wins, and teamfight win rate only follows the result of the same games.
+#
+# The common weights suit every role. A role's own table replaces a common weight metric by metric;
+# 0 leaves the metric out for that role.
+
+[weights]
+wp_wpa_per_min = 3        # win probability the player added per minute: the closest thing to impact
+surv_deaths = 2.5         # dying less (all roles)
+gold_diff_15 = 1.5        # lead against the lane opponent at 15:00
+kill_participation = 1.5  # presence in the team's kills
+
+[weights.TOP]
+lane_xp_diff_15 = 2
+lane_ka_diff_15 = 2
+fight_damage_per_min = 1
+surv_dead_time_share = 1
+
+[weights.JUNGLE]
+surv_deaths = 2
+gold_diff_15 = 2
+kill_participation = 2.5
+kill_damage_per_min = 1.5
+lane_ka_diff_15 = 1.5
+fight_kp_early = 1.5      # early ganks
+fight_damage_share = 1.5
+
+[weights.MIDDLE]
+lane_xp_diff_15 = 2
+lane_ka_diff_15 = 2
+fight_damage_per_min = 1
+
+[weights.BOTTOM]
+wp_wpa_per_min = 2.5
+surv_deaths = 3
+lane_xp_diff_15 = 1.5
+lane_ka_diff_15 = 1
+kill_participation = 1
+surv_dead_time_share = 1
+
+[weights.UTILITY]
+wp_wpa_per_min = 2.5
+surv_deaths = 3
+kill_participation = 2
+gold_diff_15 = 0          # a support's gold says nothing
+fight_teamfight_survival = 1.5
+lane_ka_diff_15 = 1.5
+surv_life_length = 1.5
+surv_gank_deaths = 1
+fight_kp_mid = 1

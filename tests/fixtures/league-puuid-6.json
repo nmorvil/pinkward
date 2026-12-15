@@ -1,0 +1,20 @@
+[
+ {
+  "queueType": "RANKED_FLEX_SR",
+  "tier": "GOLD",
+  "rank": "II",
+  "puuid": "puuid-6",
+  "leaguePoints": 10,
+  "wins": 3,
+  "losses": 3
+ },
+ {
+  "queueType": "RANKED_SOLO_5x5",
+  "tier": "CHALLENGER",
+  "rank": "I",
+  "puuid": "puuid-6",
+  "leaguePoints": 700,
+  "wins": 200,
+  "losses": 150
+ }
+]

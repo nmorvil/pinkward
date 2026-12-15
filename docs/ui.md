@@ -1,0 +1,242 @@
+# UI library (`web/src/ui/`)
+
+Effect UI, dark, black and white. Colour is reserved for percentiles (`pctTone`) and wins and losses. The `/kit` showcase (`web/src/kit/`) shows every component in its states.
+
+## Layout
+
+```
+web/src/
+  design/tokens.css     every value: colours, sizes, radii, motion, charts, cards, touch
+  design/base.css       reset, typography, focus
+  i18n/                 the typed dictionary, `t()`, number and date formats (see "Text, languages and formats")
+  ui/                   components: one .ts (and its .css) per component, exported by ui/index.ts
+  ui/chart/             chart primitives (scales, polar, marks, axes, hover, legend, frame)
+  ui/*.ts               charts (RadarChart, Swarm, Pizza, PercentileBars, Histogram, ScatterChart, MapChart, Heatmap),
+                        cards (ShareCard) and PNG export
+  kit/                  the /kit showcase and its sample data
+```
+
+- **Tokens**: TypeScript contains no colour, font size, stroke width or radius. It reads tokens (`tok("--chart-mark-r")`
+  from `ui/chart/token.ts`) or sets classes.
+- **Primitives** (`ui/chart/`): stateless functions that render SVG. `scale.ts` (linear, band, angle, histogram),
+  `polar.ts` (point, sector, polygon, arc), `marks.ts` (dot, bar, shape, polygon, line, segment, text, player marks),
+  `axis.ts` and `axisY.ts` (axes, ticks, grid, rings), `labels.ts` and `place.ts` (labels without overlap, in one
+  or two dimensions), `bin.ts` (median, trend line, hexagonal bins), `ramp.ts` (sequential colour ramp), `legend.ts`,
+  `frame.ts` (the SVG frame), `hover.ts` (hover, touch and tooltip), `data.ts` (common data format).
+- **Components** are assemblies of primitives and of smaller components. A large component never copies markup or style
+  from a small one (the rank crest goes through `RankCrest`, counters through `Badge`, buttons through `Button`,
+  floating surfaces through `ui-pop`).
+- **Formatting**: `npm run fmt` (dprint, 120 columns); `npm run fmt:check` verifies.
+
+## Changing the theme
+
+1. A colour, a size or a radius: change the token in `design/tokens.css`. Nothing else.
+2. The percentile scale: the five `--pct-N` and the ink drawn on them, `--pct-N-ink`. The sequential ramp for
+   densities is `--density-1` to `--density-5`.
+3. Charts: text sizes (`--chart-text*`), dots and marks (`--chart-dot-r`, `--chart-mark-r`), strokes
+   (`--chart-stroke*`), frame sizes (`--chart-w`, `--chart-radar-*`, `--chart-pizza-*`, `--chart-map-size`).
+4. Cards: `--card-w`, `--card-h-square`, `--card-h-portrait`, `--card-pad`, `--card-zoom`. One more format is one token
+   and one line in `FORMATS` (`ShareCard.ts`).
+5. Phones: `--chart-zoom` enlarges chart text when the drawing is scaled down; touch screens (`pointer: coarse`) enlarge
+   targets (`--control-*`, `--row-h`).
+
+## Rule: an option for a setting, a composition for a choice
+
+- **An option** for a simple setting: a size, a colour, show or hide (`RankBadge size`, `label: false`).
+- **A composition** (a slot or a render function) as soon as you choose **what to draw**: a player's mark, a card's
+  header, a card's body, a legend. No variant options (`marker: "initial" | "champion"`).
+
+## A common data format
+
+`chart/data.ts`: a `Metric` (`metric`, `label`, `value`, `pct`, `unit`, `group`, `min`, `max`) and a `Series`
+(`player`, `values`). The radar, the pizza and the bar list read the same `Series`: switching chart is switching a
+component name. `kit/charts.ts` builds a twelve-metric profile once (`profile(p)`) and derives the charts from it.
+
+## Player marks
+
+A chart that places players (the swarm, the scatter plot, the map) takes a render function
+`mark: (h, at, datum, state) => element`, where `state` gives `active` (hover), `highlight` and `size` (the radius the
+chart wants, read from a token). The library provides `InitialMark` (a circle with the first letter of the name, the
+default), `DotMark` and `ChampionMark`. A custom mark:
+
+```ts
+// A square, white when the player is highlighted.
+const SquareMark: Mark = (h, at, _datum, s) =>
+  h.el("rect").attr("class", s.highlight ? "ui-bar hi" : "ui-bar muted")
+    .attr("x", String(at.x - s.size)).attr("y", String(at.y - s.size))
+    .attr("width", String(2 * s.size)).attr("height", String(2 * s.size))
+
+SwarmChart(h, { options: { ...options, mark: SquareMark } })
+```
+
+The chart does not change. To keep a datum about the player (a champion, a rank), put it in the point's `data` and read
+it in the mark (see `ChampionMark`).
+
+## Rank
+
+Three bricks: `RankCrest` (the crest: an inline mini SVG when small, the emblem `public/ranks/*.webp` from
+`--crest-emblem-min` up), `RankLabel` ("D2 98 LP") and `RankBadge`, which assembles both (`size`, `label: false`). For
+anything else, compose the two bricks. Crests come from CommunityDragon: mini crests are inlined in `rankCrests.ts`,
+emblems are cropped and reduced to 160 px WebP.
+
+## Share cards
+
+`ShareCard` is a frame with three slots: `header`, `body`, `footer`. The headers (`PlayerHeader`, `ComparisonHeader`)
+and the footer (`ContextFooter`) are ready-made slots; the body is any function `(box) => SVG`, for example
+`(box) => radarSvg(h, o, noHover, box)`. Square and portrait are presets (`format: "square"`). `ExportPngButton`
+exports any node of the page by its `id` (SVG or HTML): fonts and images are copied into the image.
+
+## Writing a new chart
+
+A chart is a function `xxxSvg(h, data, hover, place)` that assembles primitives in a `Chart`, and a component `Xxx`
+that wraps it in `ChartFigure` (hover, tooltip, touch). Example, the sorted list of percentile bars
+(`ui/PercentileBars.ts`):
+
+```ts
+import type { Html } from "@effect/ui/html"
+import { num, t } from "../i18n/index.ts"
+import {
+  AxisX,
+  band,
+  Bar,
+  byPct,
+  Chart,
+  ChartFigure,
+  fmtValue,
+  type HoverApi,
+  linear,
+  noHover,
+  type Place,
+  type Series,
+  textSize,
+  type Tip,
+  tok,
+  Txt
+} from "./chart/index.ts"
+
+const geo = (s: Series) => {
+  const W = tok("--chart-bars-w")
+  const label = W * 0.3
+  const rows = byPct(s.values)
+  const H = rows.length * tok("--chart-bars-row") + textSize() * 4
+  const y = band(rows.map((m) => m.metric), [0, H - textSize() * 4])
+  return { W, H, label, rows, y, x: linear([0, 100], [label, W - tok("--chart-pad") * 1.6]) }
+}
+
+export const barsSvg = <M>(h: Html.H<M>, s: Series, hover: HoverApi = noHover, place?: Place) => {
+  const g = geo(s)
+  return Chart(h, {
+    width: g.W,
+    height: g.H,
+    hover,
+    ...(place === undefined ? {} : { place }),
+    label: t("chart.titled", {
+      title: s.player,
+      text: g.rows.map((m) => t("chart.metric", { label: m.label, pct: num(Math.round(m.pct ?? 0)) })).join(", ")
+    }),
+    children: [
+      AxisX(h, { scale: g.x, y: g.H - textSize() * 3, gridTop: 0, count: 4 }),
+      g.rows.map((m, i) =>
+        hover.bind(h.el("g").key(m.metric), i).children(
+          Txt(h, {
+            x: g.label - tok("--chart-label-gap"),
+            y: g.y(m.metric) + g.y.size / 2,
+            anchor: "end",
+            className: "strong",
+            children: m.label
+          }),
+          Bar(h, { x: g.x(0), y: g.y(m.metric), width: g.x(100) - g.x(0), height: g.y.size, className: "track" }),
+          Bar(h, {
+            x: g.x(0),
+            y: g.y(m.metric),
+            width: g.x(m.pct ?? 0) - g.x(0),
+            height: g.y.size,
+            tone: m.pct,
+            ...(hover.active === i ? { className: "on" } : {})
+          }),
+          Txt(h, {
+            x: g.x(100) + tok("--chart-label-gap"),
+            y: g.y(m.metric) + g.y.size / 2,
+            className: "value",
+            tone: m.pct,
+            children: num(Math.round(m.pct ?? 0))
+          })
+        )
+      )
+    ]
+  })
+}
+
+export const PercentileBars = <M>(
+  h: Html.H<M>,
+  o: { readonly series: Series; readonly key?: string; readonly caption?: string }
+) => {
+  const g = geo(o.series)
+  const tip = (i: number): Tip => {
+    const m = g.rows[i]!
+    return { x: g.x(m.pct ?? 0), y: g.y(m.metric), title: m.label, lines: [fmtValue(m)], pct: m.pct }
+  }
+  return ChartFigure(h, {
+    ...(o.key === undefined ? {} : { key: o.key }),
+    width: g.W,
+    height: g.H,
+    draw: (hh, hover) => barsSvg(hh, o.series, hover),
+    tip,
+    ...(o.caption === undefined ? {} : { caption: o.caption })
+  })
+}
+```
+
+Step by step:
+
+1. **Data**: a `Series` (or your own type).
+2. **Scales**: `linear([0, 100], [x0, x1])`, `band(keys, [y0, y1])`.
+3. **Marks**: `Bar`, `Dot`, `Txt`, `Shape`, `Seg`, and so on, with `tone: pct` for a percentile colour. No colour in
+   the code: classes only.
+4. **Axes**: `AxisX`, `AxisY`, `Rings`.
+5. **Hover**: `hover.bind(element, index)` before `.children(...)`, then a `tip(index)` returning
+   `{ x, y, title, lines, pct }`. Touch works by itself: touching a mark opens the tooltip, touching elsewhere closes it.
+6. **Frame**: `Chart(h, { width, height, label, ... })`. Sizes come from tokens (`tok`). Nested lists are flattened.
+
+For a card: `body: (box) => barsSvg(h, series, noHover, box)`.
+
+## Two-dimensional charts
+
+- **`ScatterChart`**: two metrics on x and y, one mark per player (`mark`, `InitialMark` by default), highlighted
+  players named without overlap (`placeLabels`), median lines in x and y cutting four quadrants (optional labels), an
+  optional trend line (`trend`).
+- **`MapChart`**: Summoner's Rift (image served from `public/map/`) in game coordinates (0 to `MAP_UNITS`, origin at
+  the bottom left). Composable layers: `PointsLayer(points, { mark })` and `DensityLayer(points)` (hexagonal bins on the
+  `--density-*` ramp). A layer is `{ draw, tip?, legend? }`: write your own the same way.
+- **`Heatmap`**: a grid of rows by columns; `colorOf` gives the colour class of a value (`pctClass` for percentiles,
+  `rampClass` for a density).
+
+## Text, languages and formats
+
+**No explanatory text.** The users are scouts who know the game and the tool's domain: labels are short, and the
+interface never explains what is obvious to them (no hint under a filter saying how LP work, no sentence restating what a
+column shows). Text appears for a state (empty, error, nothing collected yet) or a value, not to teach.
+
+Every displayed text comes from one typed dictionary: `web/src/i18n/lang/en.ts` (English, the reference), split by area
+(`ui.ts`, `charts.ts`, `maps.ts`, `kit.ts`). A component never writes text: it calls `t("key", { param })`. Numbers and
+dates follow the language (`num(n, decimals)`, `date(d)` in `i18n/index.ts`, built on `Intl`).
+
+**Adding a language**: create a file in `web/src/i18n/lang/` (for example `de.ts`) whose default export is
+`{ locale: "de-DE", messages }`, where `messages` has exactly the keys of the English dictionary (the compiler checks it:
+type `Messages`). Nothing else to touch: the files in `lang/` register themselves. The language is chosen at start-up:
+`?lang=de-DE` in the address, else the browser's language, else English. `fr.ts` (French, with its per-area twins
+`*.fr.ts`) is provided as an example.
+
+For a text with parameters: `"scatter.label": "{title}: {n} players"` then `t("scatter.label", { title, n })` (the
+parameters are typed from the text).
+
+## What stays on purpose
+
+- `PercentileBar` (the HTML bar of a profile) and `PercentileCell` share `ui-ptrack` but do not go through the SVG
+  primitives: they are table cells rendered by the hundred, where HTML is lighter.
+- Placement ratios inside charts (approximate text width, line height, share of the width reserved for labels) are
+  layout calculation constants, not style.
+- `DataTable`, `CommandPalette`, `Select` and `Tooltip` keep internal state and `Schema.Any` or schema-typed props: the
+  constraint comes from Effect UI.
+- The tints of the mini rank crests (`rankCrests.ts`) are the official artwork's, so they are coloured despite the
+  black and white theme.

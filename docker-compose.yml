@@ -1,0 +1,29 @@
+services:
+  pinkward:
+    build:
+      context: .
+      args:
+        CARGO_BUILD_JOBS: 6
+    image: pinkward:local
+    command: ["run"]
+    # The API and the front are served by the same process as the collection loop: DuckDB allows one process per
+    # data directory, and `run` already starts the HTTP server next to the collect/transform loop.
+    # `.env` next to this file is read by Compose for the variables below (RIOT_API_KEY, PINKWARD_PASSWORD, ...).
+    environment:
+      RIOT_API_KEY: ${RIOT_API_KEY:-}
+      RIOT_API_KEY_FILE: ${RIOT_API_KEY_FILE:-/run/secrets/riot_api_key}
+      PINKWARD_PASSWORD: ${PINKWARD_PASSWORD:-}
+    ports:
+      - "${PINKWARD_PORT:-8080}:8080"
+    volumes:
+      - pinkward-data:/app/data
+      - ./secrets:/run/secrets:ro
+      # The fork's own SQL and configuration, editable without rebuilding the image.
+      - ./pinkward.toml:/app/pinkward.toml:ro
+      - ./transforms:/app/transforms:ro
+      - ./metrics:/app/metrics:ro
+      - ./ratings:/app/ratings:ro
+    restart: unless-stopped
+
+volumes:
+  pinkward-data:

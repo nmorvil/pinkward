@@ -1,0 +1,160 @@
+# Deploying Pinkward
+
+Pinkward runs as one process: the collection loop, the SQL transforms and the HTTP API/front end (`pinkward run`).
+DuckDB allows one process per data directory, so `docker-compose.yml` runs that single service; the API stays
+available while a pass computes.
+
+## Run locally (Docker Compose)
+
+```sh
+mkdir -p secrets
+# Recommended: a file, so the key can be replaced without a restart (see below).
+printf '%s\n' 'RGAPI-...' > secrets/riot_api_key
+docker compose up -d --build
+```
+
+Open <http://localhost:8080> (change the published port with `PINKWARD_PORT=8090`). Data lives in the named
+volume `pinkward-data` (`/app/data`: raw Parquet lots, `pinkward.duckdb`). Logs: `docker compose logs -f pinkward`.
+
+The image is a small runtime (`debian:bookworm-slim`) with the release binary, the built front end in
+`/app/web/dist`, and the default `transforms/`, `metrics/`, `ratings/` and `pinkward.toml`. `docker-compose.yml`
+mounts your fork's copies of those four paths over the image, so a club can change metrics, ratings, transforms
+or configuration and only restart the service (`docker compose restart pinkward`); the next pass rebuilds the
+tables. To rebuild the image yourself (it compiles DuckDB, the first build is long):
+
+```sh
+docker compose build pinkward
+# or on a build machine:
+docker --context <remote> build -t pinkward:local .
+```
+
+The dependencies (including DuckDB) are compiled in a separate layer, so changing `src/` only recompiles the
+`pinkward` crate: a few minutes instead of ~30. Changing `Cargo.toml`/`Cargo.lock` (or a cold cache) still rebuilds
+DuckDB from source.
+
+Without Docker: `cargo build --release`, `cd web && npm install && npm run build`, then
+`RIOT_API_KEY=... ./target/release/pinkward run` from the repository root (or `collect`, `transform`, `serve`).
+
+## Sizing
+
+Measured on a 16-core server (AMD EPYC, 15 GB of RAM) with 1,070,000 games:
+
+| | Size | Where |
+|---|---|---|
+| Flat tables (`data/riot`, compacted) | 37 GB | any disk: a full pass reads each file once, in order |
+| Derived database (`data/pinkward.duckdb`) and DuckDB's spill (`data/tmp`) | 58 GB | a fast disk (SSD) |
+
+- **Memory**: `[storage] memory_limit` bounds DuckDB, and the process stays within it (the fit of `wp_model` lowers it
+  while its rows are in memory). Give the container about 2 GB more than the limit. With `memory_limit = "4GB"` and
+  the database on a slow network disk, models spilled to it and the full pass did not finish in 25 minutes; with
+  `"8GB"` and the database on the SSD, it takes 16 minutes (models 10, metrics 5, the rest 1).
+- **Disks**: `data/riot` can live on a larger, slower disk mounted inside the volume
+  (`-v /big/disk/riot:/app/data/riot`).
+- **First start on existing lots**: merging 10,700 lots into large files (`pinkward compact`, done by `run` on its own)
+  took 30 minutes on a network disk reading 60 to 200 MB/s. It happens once.
+
+## Riot API key and rate limits
+
+A **personal key** (a registered Riot product, not yet approved) does **not** expire on its own, but Riot can refuse or revoke it. Personal keys allow **20 requests per second and 100 requests per 2
+minutes per region**. Pinkward's rate limiter adopts the limits and counts Riot sends in
+`x-app-rate-limit` / `x-method-rate-limit` headers and applies `[collect] max_share` (0.9 by default) as a margin;
+at 0.9 that is 18 req/s and 90 req/2 min. The sustained limit is the 2-minute window: 100 requests / 120 s =
+0.83 req/s, 3,000 req/hour, **72,000 requests/day per region**.
+
+- Each new game costs 2 requests (`match` + `timeline`). The theoretical ceiling is therefore **36,000 games/day**
+  (~25 games/min) if every request fetched games.
+- Listing players costs requests too: every pass lists the apex tiers (3 requests), each tracked player (league
+  entries + match ids pagination), and `crawl_per_pass` players of the other tiers (1 match-ids request each, plus
+  one per 100 match ids). For example, the defaults (30-minute interval, `crawl_per_pass = 2000`) would ask
+  48 × 2000 = 96,000 listing requests/day, more than the whole quota. Tune `crawl_per_pass` and
+  `interval_minutes` to the quota: with a 60-minute interval and `crawl_per_pass = 1000`, listings cost
+  24,000 req/day, leaving 48,000 for ~24,000 new games/day; with a 30-minute interval, use around
+  `crawl_per_pass = 500` for the same result. A daily DIAMOND+ refresh costs ~780 requests (~1 % of the quota).
+  Realistically expect **about 20,000–24,000 games/day per region** in steady state; a second region has its own
+  per-region quota.
+
+**Key source.** `RIOT_API_KEY_FILE` takes precedence when the file exists and is non-empty; otherwise `RIOT_API_KEY`.
+The Docker image sets `RIOT_API_KEY_FILE=/run/secrets/riot_api_key`, and `docker-compose.yml` mounts `./secrets`
+there. Put the key in `.env` (`RIOT_API_KEY=...`) or in `secrets/riot_api_key` (recommended).
+
+**Replacing the key without a restart.** The key is read again at the start of every collection pass, and a sleeping
+loop checks it every 10 seconds. Overwrite `secrets/riot_api_key` **in place** (truncate, do not replace the file
+by `mv`, which would break the bind mount of the directory only if you mounted the file itself — mounting the
+directory as here makes both work, but `printf ... > secrets/riot_api_key` is the simple way):
+
+```sh
+printf '%s\n' 'RGAPI-new-key' > secrets/riot_api_key
+```
+
+The next pass uses the new key immediately, even if the previous one was refused. Changing an environment variable
+in `.env` requires `docker compose up -d` (recreate the container).
+
+**Refused key.** On HTTP 401/403 the pass stops at once (no further request is sent with that key), the error is
+logged and the collection is paused; the transform, the API and the front continue normally. The key state is in
+`GET /api/health`:
+
+```json
+{ "ok": true, "riot_key": { "state": "valid", "since": "2026-12-15T00:10:00Z" } }
+```
+
+`state` is `valid`, `missing` (no key) or `refused`; `since` is when that state was first seen by this process.
+Replace the key file to resume.
+
+## Protected access (optional)
+
+Set `PINKWARD_PASSWORD` (in `.env`) to require HTTP Basic authentication on the whole instance (front, API and
+`/api/health`); leave it empty to disable. The user name is ignored, the password is the shared one:
+
+```sh
+# .env
+PINKWARD_PASSWORD=choose-a-long-password
+curl -u club:PASSWORD http://localhost:8080/api/health
+```
+
+Put the service behind an HTTPS reverse proxy (Caddy, nginx...) before exposing it: Basic credentials must not
+travel in clear text. A shared password is enough for an instance limited to invited clubs; the browser asks for
+it once.
+
+## Erasure requests (`pinkward forget`)
+
+For a Riot erasure request, forget a player by puuid or Riot ID (`name#tag`). Stop the service first (the database
+is locked by the running process):
+
+```sh
+docker compose stop pinkward
+docker compose run --rm --no-deps pinkward forget 'Player#EUW'
+# or a puuid:
+docker compose run --rm --no-deps pinkward forget 'xxxxxxxx-...'
+docker compose start pinkward
+```
+
+Without Docker: `pinkward -c pinkward.toml forget 'Player#EUW'`.
+
+What it does:
+
+1. Resolves the Riot ID to a puuid from the raw tables (or `_state_players`/`players`) when one exists, and keeps
+   the identifier in the persistent `_forgotten` table (`data/pinkward.duckdb`), whether or not data was found.
+2. Rewrites the affected Parquet lots of `riot_participants`, `riot_frames`, `riot_events`, `riot_kill_damage`,
+   `riot_league` and `riot_accounts` to remove the player's rows (the match rows and the other nine players stay,
+   so the games remain valid for everyone else; events where the forgotten player was involved are removed).
+3. Deletes the player's rows from every derived table (`player_id`/`puuid` columns) and clears the model, metric and
+   rating state, then runs a full `transform` so every aggregate, reference distribution and rating is recomputed
+   without them. On a large lab this rebuild can take a long time.
+4. From then on the collector skips the player (tracked Riot ID, league lists, crawls), removes them from any newly
+   collected match and timeline before flattening (`collect::forget::scrub`), and never writes their account or rank
+   rows. Matches already in `_state_matches` are not collected again; new matches of other players are scrubbed.
+
+The `_forgotten` table is the permanent list; keep the data volume across updates.
+
+## Updating
+
+```sh
+git pull
+docker compose build pinkward
+docker compose up -d
+```
+
+The named volume (raw Parquet lots and the database) is kept. Back it up before an update if it matters:
+`docker run --rm -v pinkward-data:/data -v "$PWD":/backup alpine tar czf /backup/pinkward-data.tgz -C /data .`
+(adapt the volume name to the Compose project prefix if needed, e.g. `pinkward-v1-docker_pinkward-data`).
+Derived tables are rebuilt when schema or SQL changes; the raw lots are the source of truth.

@@ -1,0 +1,15 @@
+/* Two-dimensional charts: density ramp, map, hexagons, trend line, heatmap cells. */
+.d-1 { --c: var(--density-1); --c-ink: var(--ink); }
+.d-2 { --c: var(--density-2); --c-ink: var(--ink); }
+.d-3 { --c: var(--density-3); --c-ink: var(--on-primary); }
+.d-4 { --c: var(--density-4); --c-ink: var(--on-primary); }
+.d-5 { --c: var(--density-5); --c-ink: var(--on-primary); }
+.ui-poly.hex { fill: var(--c); stroke: none; }
+.ui-seg-mark.cross { stroke: var(--ink); stroke-width: var(--chart-stroke); }
+.ui-map-bg { opacity: var(--chart-map-opacity); filter: grayscale(1); }
+.ui-map-frame { fill: none; stroke: var(--line-strong); stroke-width: var(--chart-stroke-thin); }
+.ui-seg-mark.trend { stroke: var(--ink-2); stroke-width: var(--chart-stroke); opacity: 0.8; }
+.ui-bar.cell { fill: var(--c, var(--surface-1)); rx: var(--chart-gap); }
+.ui-txt.quadrant { fill: var(--ink-3); font-size: calc(var(--chart-text-sm) * var(--chart-zoom)); font-style: italic; }
+.ui-ramp { display: flex; align-items: center; justify-content: center; gap: var(--s1); margin-top: var(--s2); color: var(--ink-3); font-size: var(--text-sm); }
+.ui-ramp i { width: var(--s4); height: var(--s2); border-radius: var(--chart-gap); background: var(--c); }

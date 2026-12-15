@@ -1,0 +1,7 @@
+.ui-badge {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
+  border-radius: var(--r-sm); background: var(--active); color: var(--ink-2);
+  font-size: var(--text-xs); font-weight: var(--w-medium); line-height: 1; white-space: nowrap;
+}
+.ui-badge.outline { background: none; border: 1px solid var(--line-strong); }
+.ui-badge.count { background: none; padding: 0; height: auto; font-weight: var(--w-regular); color: var(--ink-3); }

@@ -1,0 +1,295 @@
+mod check;
+mod collect;
+mod config;
+mod db;
+mod fit;
+mod flatten;
+mod forget;
+mod health;
+mod import;
+mod keys;
+mod metrics;
+mod prune;
+mod ratings;
+mod riot;
+mod serve;
+mod storage;
+mod transform;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "pinkward", about = "SoloQ scouting lab")]
+struct Cli {
+    #[arg(long, short, default_value = "pinkward.toml")]
+    config: PathBuf,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// One collection pass over the tracked players and leagues
+    Collect {
+        /// Keep collecting, one pass every `interval_minutes`
+        #[arg(long)]
+        watch: bool,
+    },
+    /// List the configured leagues now (every tier, divisions included), without collecting matches
+    Leagues,
+    /// Remove the games with no player of the configured leagues from the flat tables (stop the collection first)
+    Prune {
+        /// Only count the games and the disk space
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Fetch the Data Dragon item list (only if its version is new)
+    Items,
+    /// Flatten old JSON lots (`raw/kind=*/date=*/*.parquet`) into data/riot
+    ImportJson { dir: PathBuf },
+    /// Check transforms/, metrics/ and ratings/ (headers, names, dependencies, weights) without computing anything
+    Check {
+        /// The project folder (the one with transforms/, metrics/ and ratings/)
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+    },
+    /// Rebuild every table from transforms/ and metrics/
+    Transform {
+        #[arg(long)]
+        watch: bool,
+    },
+    /// Merge runs of consecutive Parquet lots into one file per table (stop the collection first)
+    Compact {
+        /// Lots merged into each file
+        #[arg(long, default_value_t = 50)]
+        lots_per_file: usize,
+    },
+    /// HTTP API
+    Serve,
+    /// Run one SQL statement on the database and print the rows (`EXPLAIN ANALYZE ...` to profile a query)
+    Sql {
+        sql: String,
+        /// Run it this many times and print each duration on stderr (rows are printed once)
+        #[arg(long, default_value_t = 1)]
+        repeat: usize,
+        /// `SET threads` before running
+        #[arg(long)]
+        threads: Option<u32>,
+        /// Statements run first (e.g. `SET disabled_optimizers = 'x'`)
+        #[arg(long)]
+        setup: Option<String>,
+    },
+    /// Erase a player (puuid or Riot ID) from the data and keep them from being collected again
+    Forget { player: String },
+    /// Collect, transform and serve, forever
+    Run {
+        /// Do not serve the API and the front end (collect and transform only, for a separate `serve` process)
+        #[arg(long)]
+        no_serve: bool,
+    },
+}
+
+/// One collection pass, recorded for `/api/health`.
+async fn collect_pass(cfg: &config::Config, db: &db::Db) {
+    let pass = health::start(health::Kind::Collect);
+    match collect::run_once(cfg, db).await {
+        Ok(()) => pass.ok(),
+        Err(e) => {
+            if e.downcast_ref::<collect::DiskLow>().is_some() {
+                tracing::warn!("{e:#}");
+            } else {
+                tracing::error!("collect failed: {e:#}");
+            }
+            pass.failed(&e);
+        }
+    }
+}
+
+/// One transform pass, recorded for `/api/health`.
+async fn transform_pass(cfg: &config::Config, db: &db::Db) {
+    let pass = health::start(health::Kind::Transform);
+    match transform::run(cfg, db, false).await {
+        Ok(()) => pass.ok(),
+        Err(e) => {
+            tracing::error!("transform failed: {e:#}");
+            pass.failed(&e);
+        }
+    }
+}
+
+/// The end of the last transform pass recorded in the database (`_run_stats`), for `/api/health` after a restart.
+fn last_transform(db: &db::Db) -> Option<chrono::DateTime<chrono::Utc>> {
+    db.with(|c| {
+        Ok(c.query_row(
+            "SELECT epoch_us(max(run_at)) FROM _run_stats WHERE model = 'checkpoint'",
+            [],
+            |r| r.get::<_, Option<i64>>(0),
+        )?)
+    })
+    .ok()
+    .flatten()
+    .and_then(chrono::DateTime::from_timestamp_micros)
+}
+
+/// After a pass: merge the lots the models have computed (`storage.compact_lots`).
+fn auto_compact(cfg: &config::Config, db: &db::Db) {
+    if cfg.storage.compact_lots >= 2 {
+        if let Err(e) = storage::compact_computed(cfg, db) {
+            tracing::error!("compaction failed: {e:#}");
+        }
+    }
+}
+
+/// Sleeps `interval_minutes`, or until the Riot API key differs from `key` (the one the last pass started with): a
+/// replaced key is used at once instead of after a full interval.
+async fn wait_next_pass(cfg: &config::Config, key: Option<String>) {
+    use std::time::Duration;
+    let end = tokio::time::Instant::now() + Duration::from_secs(cfg.collect.interval_minutes * 60);
+    loop {
+        let left = end.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        tokio::time::sleep(left.min(Duration::from_secs(10))).await;
+        let current = riot::read_key();
+        if current.is_some() && current != key {
+            tracing::info!("new Riot API key: starting a pass");
+            return;
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .init();
+    transform::mark("start");
+    let cli = Cli::parse();
+    if let Cmd::Check { dir } = &cli.cmd {
+        // Before the database is opened: it can run while an instance is running.
+        return check::run(dir, &cli.config);
+    }
+    let cfg = config::Config::load(&cli.config)?;
+    std::fs::create_dir_all(cfg.riot_dir())?;
+    let db = db::Db::open(&cfg)?;
+    health::init(
+        &cfg.storage.dir,
+        cfg.storage.min_free_gb,
+        last_transform(&db),
+    );
+    match cli.cmd {
+        Cmd::Check { .. } => unreachable!("handled before the database is opened"),
+        Cmd::Collect { watch: false } => collect::run_once(&cfg, &db).await,
+        Cmd::Collect { watch: true } => loop {
+            let key = riot::read_key();
+            collect_pass(&cfg, &db).await;
+            auto_compact(&cfg, &db);
+            wait_next_pass(&cfg, key).await;
+        },
+        Cmd::Items => {
+            match collect::refresh_items(&cfg, &db).await? {
+                Some(v) => println!("items of version {v} collected"),
+                None => println!("items already up to date"),
+            }
+            Ok(())
+        }
+        Cmd::Leagues => {
+            let riot = riot::Riot::new(&cfg)?;
+            let t = std::time::Instant::now();
+            let apex = collect::list_leagues(&cfg, &db, &riot, true).await?;
+            println!(
+                "{} apex players; {} requests in {:.0?}",
+                apex.len(),
+                riot.request_count(),
+                t.elapsed()
+            );
+            Ok(())
+        }
+        Cmd::Prune { dry_run } => prune::run(&cfg, &db, dry_run),
+        Cmd::ImportJson { dir } => import::run(&cfg, &db, &dir),
+        Cmd::Forget { player } => {
+            forget::run(&cfg, &db, &player)?;
+            transform::run_once(
+                &cfg,
+                &db,
+                std::path::Path::new("transforms"),
+                std::path::Path::new("metrics"),
+            )?;
+            Ok(())
+        }
+        Cmd::Transform { watch } => {
+            let r = transform::run(&cfg, &db, watch).await;
+            let wal = std::fs::metadata(format!("{}.wal", cfg.db_path().display()))
+                .map_or(0, |m| m.len());
+            transform::mark(&format!("closing, {} MB of WAL to checkpoint", wal >> 20));
+            drop(db);
+            transform::mark("closed");
+            r
+        }
+        Cmd::Compact { lots_per_file } => storage::compact(&cfg, &db, lots_per_file),
+        Cmd::Serve => serve::run(cfg, db).await,
+        Cmd::Sql {
+            sql,
+            repeat,
+            threads,
+            setup,
+        } => db.with(|conn| {
+            if let Some(setup) = setup {
+                conn.execute_batch(&setup)?;
+            }
+            if let Some(n) = threads {
+                conn.execute_batch(&format!("SET threads = {n}"))?;
+            }
+            for _ in 1..repeat {
+                let t = std::time::Instant::now();
+                let mut stmt = conn.prepare(&sql)?;
+                let mut rows = stmt.query([])?;
+                while rows.next()?.is_some() {}
+                eprintln!("{:.1?}", t.elapsed());
+            }
+            let t = std::time::Instant::now();
+            let mut stmt = conn.prepare(&sql)?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let n = row.as_ref().column_count();
+                let cells = (0..n)
+                    .map(|i| match row.get_ref(i)? {
+                        duckdb::types::ValueRef::Text(t) => {
+                            Ok(String::from_utf8_lossy(t).into_owned())
+                        }
+                        v => Ok(format!("{v:?}")),
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                println!("{}", cells.join("\t"));
+            }
+            if repeat > 1 {
+                eprintln!("{:.1?}", t.elapsed());
+            }
+            Ok(())
+        }),
+        Cmd::Run { no_serve } => {
+            let api = (!no_serve).then(|| tokio::spawn(serve::run(cfg.clone(), db.clone())));
+            loop {
+                let key = riot::read_key();
+                collect_pass(&cfg, &db).await;
+                transform_pass(&cfg, &db).await;
+                auto_compact(&cfg, &db);
+                if let Some(api) = &api {
+                    if api.is_finished() {
+                        break;
+                    }
+                }
+                wait_next_pass(&cfg, key).await;
+            }
+            if let Some(api) = api {
+                return api.await?;
+            }
+            Ok(())
+        }
+    }
+}
