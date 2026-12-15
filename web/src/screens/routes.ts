@@ -27,7 +27,7 @@ const ScoutingSearch = {
 }
 
 /** A page of `pages.ts`: a path no other route takes falls through to `NotFound`. */
-const PagePath = Schema.Literals(PAGES.map((p) => p.path))
+const PagePath = PAGES.length === 0 ? Schema.Never : Schema.Literals(PAGES.map((p) => p.path))
 
 export const AppRoute = Route.union({
   Scouting: Route.make("/", { search: ScoutingSearch }),

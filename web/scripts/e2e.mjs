@@ -282,9 +282,11 @@ const runDesktop = async (browser) => {
     await waitScouting(page)
     await until(page, async () => (await counts(page))?.total === role.total, "role filter from a link")
 
-    // A page of the registry (the showcase) is reached by its address.
+    // The component showcase is development only: in this build, `#/kit` is an unknown address (the table).
     await page.goto(`${base}#/kit`, { waitUntil: "load" })
-    await page.waitForSelector(".kit-shell .ui-dt-row", { timeout: 20000 })
+    await waitScouting(page)
+    assert.equal(await page.locator(".kit-shell").count(), 0, "no showcase in the production build")
+    assert.equal(await page.locator(".ui-sidebar a[href=\"#/kit\"]").count(), 0, "no showcase in the sidebar")
 
     assert.deepEqual(errors, [], `console errors: ${errors.join(" | ")}`)
   } finally {

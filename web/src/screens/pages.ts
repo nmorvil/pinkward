@@ -20,19 +20,20 @@ export interface Page {
   readonly load: () => Promise<Component.Any>
 }
 
-export const PAGES: ReadonlyArray<Page> = [
-  {
-    path: "kit",
-    label: () => t("app.kit"),
-    icon: "columns",
-    section: "library",
-    bare: true,
-    load: async () => {
-      await loadMessageAreas()
-      return (await import("../kit/Kit.ts")).Kit
-    }
+/** The component library's showcase: development only (`npm run dev`), left out of the production build. */
+const KIT: Page = {
+  path: "kit",
+  label: () => t("app.kit"),
+  icon: "columns",
+  section: "library",
+  bare: true,
+  load: async () => {
+    await loadMessageAreas()
+    return (await import("../kit/Kit.ts")).Kit
   }
-]
+}
+
+export const PAGES: ReadonlyArray<Page> = [...(import.meta.env.DEV ? [KIT] : [])]
 
 export const pageAt = (path: string) => PAGES.find((p) => p.path === path)
 

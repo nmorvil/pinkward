@@ -69,7 +69,7 @@ README to move to a newer one).
 | The screens (components) | `scouting.ts`, `player.ts`, `compare.ts`, `watch.ts` in `web/src/screens/` |
 | A self-contained screen (its own component) | `web/src/screens/pages.ts`, example in `web/src/examples/metricsPage.ts` |
 | The blocks of the player sheet | `PLAYER_BLOCKS` in `web/src/screens/player.ts` |
-| The UI library (buttons, tables, charts) | `web/src/ui/`, documented in `docs/ui.md`, shown at `#/kit` |
+| The UI library (buttons, tables, charts) | `web/src/ui/`, documented in `docs/ui.md`; `npm run dev`, then `#/kit` (not in production builds) |
 | Calls to the API, their Schemas and errors | `web/src/data/api.ts`, `schema.ts`, `errors.ts` |
 | Mounting and the platform layers (router, API, storage) | `web/src/main.ts` |
 | Unit tests (`npm test`, vitest and `@effect/vitest`) | `*.test.ts` next to the code |
