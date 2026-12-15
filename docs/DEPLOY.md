@@ -32,7 +32,7 @@ The dependencies (including DuckDB) are compiled in a separate layer, so changin
 `pinkward` crate: a few minutes instead of ~30. Changing `Cargo.toml`/`Cargo.lock` (or a cold cache) still rebuilds
 DuckDB from source.
 
-Without Docker: `cargo build --release`, `cd web && npm install && npm run build`, then
+Without Docker: `cargo build --release`, `cd web && npm ci && npm run build`, then
 `RIOT_API_KEY=... ./target/release/pinkward run` from the repository root (or `collect`, `transform`, `serve`).
 
 ## Sizing

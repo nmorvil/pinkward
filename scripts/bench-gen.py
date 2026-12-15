@@ -19,4 +19,4 @@ for kind in ("match", "timeline"):
         for i in range(1, n):
             out = dst / f"kind={kind}" / f.parent.name / f"{f.stem}-c{i:02d}.parquet"
             c.execute(f"COPY (SELECT key || '_c{i}' AS key, collected_at, body FROM read_parquet('{f}')) TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
-print(c.execute(f"SELECT count(*) FROM read_parquet('{dst}/kind=match/**/*.parquet')").fetchone()[0], "parties")
+print(c.execute(f"SELECT count(*) FROM read_parquet('{dst}/kind=match/**/*.parquet')").fetchone()[0], "games")

@@ -20,7 +20,7 @@ Riot API ──> collect ──> data/riot/<table>/*.parquet ──> transform (
 - **Percentiles that mean something**: each player's average is ranked among every player of the same role with enough games in the collected matches, not only the players you track.
 - **Ratings you tune**: one file in `ratings/` is one rating, a weighted mean of a player's percentiles (weights per role, shrunk towards 50 for small samples), computed per role and per champion, to sort and find players.
 
-Details, measurements and design decisions: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). UI library: [`docs/ui.md`](docs/ui.md).
+How to make it yours (metrics, ratings, screens, languages): [`docs/GUIDE.md`](docs/GUIDE.md). Details, measurements and design decisions: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Interface: [`docs/ui.md`](docs/ui.md) (the UI library) and [`docs/effect-ui.md`](docs/effect-ui.md) ([Effect UI](https://ui.effect.website), the framework). Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Running it
 
@@ -61,7 +61,8 @@ Configuration lives in `pinkward.toml`: platform and routing region, tracked pla
 Front end:
 
 ```sh
-cd web && npm install && npm run build   # served by `pinkward serve` from web/dist
+cd web && npm ci && npm run build   # served by `pinkward serve` from web/dist
+npm run dev                         # or a dev server: /api goes to `pinkward serve` on :8080, or ?mock=1
 ```
 
 ## Writing a metric

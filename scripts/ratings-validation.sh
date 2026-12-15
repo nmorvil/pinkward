@@ -27,7 +27,7 @@ league=${LEAGUE:-$WORK/data/riot/riot_league}   # ranked snapshots read as the L
 if [ -n "${PINKWARD_BIN:-}" ]; then
     bin=$PINKWARD_BIN
 else
-    (cd "$root" && cargo build --release -j 6 --quiet)
+    (cd "$root" && cargo build --release --quiet)
     target=$(cd "$root" && cargo metadata --format-version 1 --no-deps | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')
     bin="$target/release/pinkward"
 fi

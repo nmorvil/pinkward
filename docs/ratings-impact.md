@@ -1,202 +1,202 @@
-# Une note d'impact : le WPA comme cible, ce qu'il vaut et ce qu'il rate
+# An impact rating: WPA as target, what it is worth and what it misses
 
-Réponse courte : **le WPA par minute est une bien meilleure cible individuelle que le winrate**. Sur 98 558 parties de la collection (Diamant+ EUW), sa corrélation d'une fenêtre de 12 jours à la suivante est de **+0,46 à +0,53** selon le rôle (fiabilité split-half 0,45–0,56), contre **+0,04 à +0,08** pour le winrate (0,04–0,12). Il est **indépendant de la qualité des coéquipiers** : corrélation avec la qualité des coéquipiers calculée sur leurs *autres* parties entre −0,005 et +0,004 (dans le joueur : −0,009 à −0,018), quand le winrate corrèle +0,043 à +0,053 avec la même qualité ; entre le quartile de coéquipiers le plus faible et le plus fort, le winrate passe de 46–47 % à 52–53 % pendant que le WPA reste plat. Il capte surtout la lane, les combats et la survie, **très mal la vision et les objectifs** (corrélations ≈ 0), et **son attribution actuelle n'est pas améliorable de façon nette** : toutes les variantes mesurées (crédit des objectifs, tours, plaques, autre partage tueur/assistants/victime) baissent la stabilité ou la prédiction. Enfin, la note `overall` prédit le WPA futur (+0,33 à +0,47 par rôle) mais **moins bien que le WPA passé lui-même** (+0,46 à +0,53), et n'ajoute presque rien au-delà de lui (corrélation partielle ≈ 0). Des poids dérivés sur l'impact futur (survie, lane, participation ; vision et objectifs quasi absents) battent `overall` sur le WPA futur dans tous les rôles (+0,44 à +0,55, 0,44 en JUNGLE) mais perdent du winrate, surtout en BOTTOM : les deux cibles divergent.
+Short answer: **WPA per minute is a much better individual target than win rate**. Across 98,558 games from the collection (Diamond+ EUW), its correlation from one 12-day window to the next is **+0.46 to +0.53** depending on the role (split-half reliability 0.45–0.56), against **+0.04 to +0.08** for win rate (0.04–0.12). It is **independent of teammate quality**: its correlation with teammate quality computed on their *other* games ranges from −0.005 to +0.004 (within player: −0.009 to −0.018), while win rate correlates +0.043 to +0.053 with the same quality; between the lowest and highest teammate quartile, win rate goes from 46–47% to 52–53% while WPA stays flat. It mainly captures laning, fights and survival, **and captures vision and objectives very poorly** (correlations ≈ 0), and **its current attribution cannot be clearly improved**: every measured variant (crediting objectives, towers, plates, other killer/assistant/victim splits) lowers stability or prediction. Finally, the `overall` rating predicts future WPA (+0.33 to +0.47 per role) but **less well than past WPA itself** (+0.46 to +0.53), and adds almost nothing beyond it (partial correlation ≈ 0). Weights derived on future impact (survival, lane, participation; vision and objectives nearly absent) beat `overall` on future WPA in all roles (+0.44 to +0.55, 0.44 in JUNGLE) but lose win rate, especially in BOTTOM: the two targets diverge.
 
-## Données et méthode
+## Data and method
 
-- **Jeu de données** : les 1 000 premiers lots de `data/riot` (une collecte Diamant et plus, EUW) reliés par liens durs, calculés avec `pinkward transform` : **99 978 parties** (1 420 remakes), **98 558 parties retenues**, **985 580 lignes joueur-partie**, **51 007 joueurs**, **79 métriques** dont 58 orientables au grain partie. Parties du 13/11 19:00 au 13/12 21:58.
-- **Coupure temporelle** : fenêtre A `game_start < 2026-12-05`, fenêtre B après, même rôle, au moins 10 parties dans chacune : **5 221 couples joueur-rôle** jugés (900 à 1 135 par rôle). Les percentiles de chaque métrique sont **recalculés fenêtre par fenêtre** (référence : joueurs du rôle avec ≥ 10 valeurs dans la fenêtre ; rang = part strictement en dessous + moitié des ex æquo). Rien de la fenêtre B n'entre dans une note de la fenêtre A.
-- **Cibles** : (i) winrate de la fenêtre B, (ii) **WPA par minute futur** (`wp_wpa_per_min` moyen dans B, même rôle). Pour les corrélations tous rôles confondus, le WPA est standardisé par rôle (moyenne/écart du rôle) ; par rôle, Pearson sur les moyennes brutes suffit.
-- **Échantillons** : moitié 0 (`hash(player_id) % 2 == 0`, encore coupée en deux plis `% 4`) pour dériver les poids et contrôler le sur-ajustement ; moitié 1 pour juger. Les notes actuelles (`overall`, `laning`) sont recalculées par le script avec la même formule que le moteur (moyenne pondérée renormalisée, couverture ≥ 0,5, rétrécissement `k = 5` vers 50).
-- **WPA** : modèle logistique existant (`wp_model`, AUC 0,83 sur les parties de fit), contribution `wp_credit` : le tueur prend 0,5 du WPA du kill (1 s'il n'y a pas d'assistant), les assistants se partagent l'autre moitié, la victime porte −1. `wp_wpa_per_min` = 100 × crédit total / minutes. `wp_credit` ne crédite aujourd'hui que les kills.
-- **Incidence** : 95 % par transformation de Fisher. Fiabilité : corrélation split-half intra-fenêtre (parité du hash de la partie) corrigée par Spearman-Brown `2r/(1+r)`.
+- **Dataset**: first 1,000 lots of `data/riot` (a Diamond+ collection, EUW) hard-linked, computed with `pinkward transform`: **99,978 games** (1,420 remakes), **98,558 retained games**, **985,580 player-game rows**, **51,007 players**, **79 metrics** including 58 oriented at game grain. Games from 11/13 19:00 to 12/13 21:58.
+- **Time split**: window A `game_start < 2026-12-05`, window B after, same role, at least 10 games in each: **5,221 player-role pairs** judged (900 to 1,135 per role). Percentiles for each metric are **recomputed window by window** (reference: players of the role with ≥ 10 values in the window; rank = share strictly below + half of the ties). Nothing from window B enters a rating of window A.
+- **Targets**: (i) win rate of window B, (ii) **future WPA per minute** (mean `wp_wpa_per_min` in B, same role). For all-role correlations, WPA is standardised by role (role mean/std); per role, Pearson on raw means is enough.
+- **Samples**: half 0 (`hash(player_id) % 2 == 0`, split again into two folds `% 4`) to derive weights and control overfitting; half 1 to judge. Current ratings (`overall`, `laning`) are recomputed by the script with the same formula as the engine (renormalised weighted mean, coverage ≥ 0.5, shrinkage `k = 5` towards 50).
+- **WPA**: existing logistic model (`wp_model`, AUC 0.83 on the fit games), contribution `wp_credit`: the killer takes 0.5 of the kill's WPA (1 if there is no assistant), the assistants share the other half, the victim carries −1. `wp_wpa_per_min` = 100 × total credit / minutes. `wp_credit` currently credits kills only.
+- **Uncertainty**: 95% via Fisher transformation. Reliability: within-window split-half correlation (game hash parity) corrected by Spearman-Brown `2r/(1+r)`.
 
-Commande reproductible (depuis le dépôt) :
+Reproducible command (from the repository):
 
 ```bash
 cargo build --release
 env WORK=/tmp/impact scripts/ratings-impact.sh
 ```
 
-(Le script crée les liens durs des 1 000 premiers lots, calcule la base si elle n'existe pas, écrit les CSV dans `$WORK/out`, les graphiques PNG dans `docs/img` via Playwright. `WORK=/tmp/impact-base` réutilise une base déjà calculée ; `PINKWARD_BIN` évite de reconstruire ; voir `scripts/ratings-impact.sh`.)
+(The script hard-links the first 1,000 lots, computes the base if it does not exist, writes the CSVs to `$WORK/out` and the PNG charts to `docs/img` via Playwright. `WORK=/tmp/impact-base` reuses an already computed base; `PINKWARD_BIN` avoids rebuilding; see `scripts/ratings-impact.sh`.)
 
-## 1. Le WPA par minute est-il une bonne mesure d'impact individuel ?
+## 1. Is WPA per minute a good measure of individual impact?
 
-### Stable d'une période à l'autre, contrairement au winrate
+### Stable from one period to the next, unlike win rate
 
-| rôle | joueurs | r WPA A/B | r WR A/B | fiabilité split-half WPA (SB) | fiabilité split-half WR (SB) |
+| role | players | WPA r A/B | WR r A/B | WPA split-half reliability (SB) | WR split-half reliability (SB) |
 |---|---:|---:|---:|---:|---:|
-| TOP | 900 | **0,476** | 0,077 | 0,507 | 0,062 |
-| JUNGLE | 1017 | **0,457** | 0,058 | 0,454 | 0,058 |
-| MIDDLE | 1106 | **0,511** | 0,065 | 0,551 | 0,119 |
-| BOTTOM | 1135 | **0,458** | 0,042 | 0,494 | 0,035 |
-| UTILITY | 1063 | **0,533** | 0,038 | 0,563 | 0,039 |
+| TOP | 900 | **0.476** | 0.077 | 0.507 | 0.062 |
+| JUNGLE | 1017 | **0.457** | 0.058 | 0.454 | 0.058 |
+| MIDDLE | 1106 | **0.511** | 0.065 | 0.551 | 0.119 |
+| BOTTOM | 1135 | **0.458** | 0.042 | 0.494 | 0.035 |
+| UTILITY | 1063 | **0.533** | 0.038 | 0.563 | 0.039 |
 
-Le WPA tient environ **0,5** d'une fenêtre à l'autre, dans tous les rôles, et sa fiabilité split-half est du même ordre (0,45–0,56) : c'est une propriété du joueur, pas du bruit d'une partie. Le winrate, sur des fenêtres de 10 à 30 parties, n'a presque aucune stabilité (0,04–0,08) : il est dominé par le bruit binomial et les coéquipiers. Le plafond binomial estimé dans l'étude précédente (~0,3–0,4 pour le winrate futur) est cohérent.
+WPA holds about **0.5** from one window to the next in every role, and its split-half reliability is of the same order (0.45–0.56): it is a property of the player, not single-game noise. Win rate, over windows of 10 to 30 games, has almost no stability (0.04–0.08): it is dominated by binomial noise and teammates. The binomial ceiling estimated in the previous study (~0.3–0.4 for future win rate) is consistent.
 
-![Stabilité d'une fenêtre à l'autre](img/ratings-impact-stability.png)
+![Stability from one window to the next](img/ratings-impact-stability.png)
 
-### Indépendant de la qualité des coéquipiers
+### Independent of teammate quality
 
-| rôle | r WPA / coéquipiers même partie | r WR / coéquipiers même partie | r WPA / coéquipiers autres parties | r WR / coéquipiers autres parties | r WPA dans le joueur / coéquipiers | r WR dans le joueur / coéquipiers | écart WPA forts−faibles | écart WR forts−faibles |
+| role | WPA r / teammates same game | WR r / teammates same game | WPA r / teammates other games | WR r / teammates other games | WPA r within player / teammates | WR r within player / teammates | WPA strong−weak gap | WR strong−weak gap |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| TOP | +0,120 | +0,683 | −0,003 | +0,048 | −0,015 | +0,036 | −0,007 | +0,031 |
-| JUNGLE | +0,384 | +0,688 | +0,001 | +0,043 | −0,017 | +0,030 | −0,011 | +0,029 |
-| MIDDLE | +0,274 | +0,689 | −0,005 | +0,044 | −0,018 | +0,032 | −0,017 | +0,027 |
-| BOTTOM | +0,305 | +0,693 | +0,001 | +0,052 | −0,014 | +0,040 | −0,010 | +0,034 |
-| UTILITY | +0,398 | +0,714 | +0,004 | +0,053 | −0,009 | +0,039 | −0,002 | +0,036 |
+| TOP | +0.120 | +0.683 | −0.003 | +0.048 | −0.015 | +0.036 | −0.007 | +0.031 |
+| JUNGLE | +0.384 | +0.688 | +0.001 | +0.043 | −0.017 | +0.030 | −0.011 | +0.029 |
+| MIDDLE | +0.274 | +0.689 | −0.005 | +0.044 | −0.018 | +0.032 | −0.017 | +0.027 |
+| BOTTOM | +0.305 | +0.693 | +0.001 | +0.052 | −0.014 | +0.040 | −0.010 | +0.034 |
+| UTILITY | +0.398 | +0.714 | +0.004 | +0.053 | −0.009 | +0.039 | −0.002 | +0.036 |
 
-La qualité d'un coéquipier est sa moyenne de WPA/M **hors la partie en cours** (leave-one-out), pour éviter que le résultat du match ne contamine les deux côtés. Le WPA du joueur n'en dépend **pas du tout** (r ≈ 0 ; dans le joueur, −0,01 à −0,02 ; écart forts−faibles −0,017 à −0,002 point/min) tandis que le winrate en dépend : +0,03 à +0,04 dans le joueur, +2,7 à +3,6 points de winrate entre coéquipiers forts et faibles.
+A teammate's quality is their mean WPA/M **excluding the current game** (leave-one-out), so the match result does not contaminate both sides. The player's WPA **does not depend on it at all** (r ≈ 0; within player, −0.01 to −0.02; strong−weak gap −0.017 to −0.002 point/min), whereas win rate does: +0.03 to +0.04 within player, +2.7 to +3.6 win-rate points between strong and weak teammates.
 
-Par quartile de qualité des coéquipiers (autres parties) :
+By teammate quality quartile (other games):
 
-| rôle | WPA q1 | q2 | q3 | q4 | WR q1 | q2 | q3 | q4 |
+| role | WPA q1 | q2 | q3 | q4 | WR q1 | q2 | q3 | q4 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| TOP | −0,067 | −0,069 | −0,065 | −0,072 | 0,467 | 0,496 | 0,513 | 0,528 |
-| JUNGLE | +0,130 | +0,131 | +0,133 | +0,127 | 0,473 | 0,494 | 0,512 | 0,526 |
-| MIDDLE | +0,034 | +0,031 | +0,026 | +0,023 | 0,472 | 0,498 | 0,511 | 0,525 |
-| BOTTOM | −0,068 | −0,063 | −0,064 | −0,067 | 0,463 | 0,498 | 0,514 | 0,531 |
-| UTILITY | −0,034 | −0,031 | −0,034 | −0,029 | 0,463 | 0,499 | 0,511 | 0,531 |
+| TOP | −0.067 | −0.069 | −0.065 | −0.072 | 0.467 | 0.496 | 0.513 | 0.528 |
+| JUNGLE | +0.130 | +0.131 | +0.133 | +0.127 | 0.473 | 0.494 | 0.512 | 0.526 |
+| MIDDLE | +0.034 | +0.031 | +0.026 | +0.023 | 0.472 | 0.498 | 0.511 | 0.525 |
+| BOTTOM | −0.068 | −0.063 | −0.064 | −0.067 | 0.463 | 0.498 | 0.514 | 0.531 |
+| UTILITY | −0.034 | −0.031 | −0.034 | −0.029 | 0.463 | 0.499 | 0.511 | 0.531 |
 
-La corrélation « même partie » avec les coéquipiers (0,12–0,40) est plus forte que celle avec leurs autres parties (≈ 0), mais reste **très inférieure** à celle du winrate (0,68–0,71) : le WPA partage le contexte du match (rythme, durée, événements), pas le sort de l'équipe.
+The "same game" correlation with teammates (0.12–0.40) is stronger than with their other games (≈ 0), but still **far lower** than that of win rate (0.68–0.71): WPA shares the match context (pace, duration, events), not the team's fate.
 
-![Couplage aux coéquipiers](img/ratings-impact-teammates.png)
+![Coupling to teammates](img/ratings-impact-teammates.png)
 
-### Ce que le WPA capte et ce qu'il rate
+### What WPA captures and what it misses
 
-Corrélations, sur les mêmes parties, entre le WPA/M et les autres métriques (orientées ; 197 000 lignes joueur-partie par rôle) :
+Correlations, on the same games, between WPA/M and the other metrics (oriented; 197,000 player-game rows per role):
 
-| métrique | TOP | JUNGLE | MIDDLE | BOTTOM | UTILITY |
+| metric | TOP | JUNGLE | MIDDLE | BOTTOM | UTILITY |
 |---|---:|---:|---:|---:|---:|
-| `gold_diff_15` | +0,76 | +0,66 | +0,73 | +0,72 | +0,61 |
-| `lane_xp_diff_15` | +0,77 | +0,57 | +0,70 | +0,67 | +0,58 |
-| `lane_cs_diff_15` | +0,55 | +0,41 | +0,44 | +0,50 | +0,34 |
-| `kill_participation` | +0,48 | +0,38 | +0,47 | +0,47 | +0,37 |
-| `fight_damage_per_min` | +0,44 | +0,41 | +0,47 | +0,45 | +0,17 |
-| `fight_damage_share` | +0,38 | +0,35 | +0,40 | +0,41 | +0,06 |
-| `surv_deaths` | +0,61 | +0,63 | +0,59 | +0,61 | +0,65 |
-| `vis_wards_per_min` | +0,04 | +0,03 | −0,00 | +0,07 | +0,05 |
-| `vis_control_wards` | +0,09 | +0,06 | +0,08 | +0,11 | +0,06 |
-| `vis_wards_killed_per_min` | +0,09 | +0,05 | +0,14 | +0,12 | +0,04 |
-| `obj_presence` | +0,14 | +0,06 | +0,09 | +0,21 | +0,10 |
-| `fight_teamfight_win_rate` | +0,30 | +0,47 | +0,40 | +0,40 | +0,43 |
+| `gold_diff_15` | +0.76 | +0.66 | +0.73 | +0.72 | +0.61 |
+| `lane_xp_diff_15` | +0.77 | +0.57 | +0.70 | +0.67 | +0.58 |
+| `lane_cs_diff_15` | +0.55 | +0.41 | +0.44 | +0.50 | +0.34 |
+| `kill_participation` | +0.48 | +0.38 | +0.47 | +0.47 | +0.37 |
+| `fight_damage_per_min` | +0.44 | +0.41 | +0.47 | +0.45 | +0.17 |
+| `fight_damage_share` | +0.38 | +0.35 | +0.40 | +0.41 | +0.06 |
+| `surv_deaths` | +0.61 | +0.63 | +0.59 | +0.61 | +0.65 |
+| `vis_wards_per_min` | +0.04 | +0.03 | −0.00 | +0.07 | +0.05 |
+| `vis_control_wards` | +0.09 | +0.06 | +0.08 | +0.11 | +0.06 |
+| `vis_wards_killed_per_min` | +0.09 | +0.05 | +0.14 | +0.12 | +0.04 |
+| `obj_presence` | +0.14 | +0.06 | +0.09 | +0.21 | +0.10 |
+| `fight_teamfight_win_rate` | +0.30 | +0.47 | +0.40 | +0.40 | +0.43 |
 
-![Ce que le WPA corrèle](img/ratings-impact-misses.png)
+![What WPA correlates with](img/ratings-impact-misses.png)
 
-- **Ce qu'il capte bien** : les écarts de lane (0,55–0,77), les dégâts (0,41–0,47 sauf UTILITY 0,17), la participation aux kills (0,37–0,48) et surtout la survie (0,59–0,65). Le WPA est en fait très corrélé aux écarts d'or/XP à 15 min parce que gagner sa lane amène des kills et évite les morts.
-- **Ce qu'il rate** : **la vision** (0,00–0,14, malgré une stabilité très élevée de 0,77–0,93 : c'est une compétence réelle que le WPA ne voit pas), **les objectifs d'équipe** (`obj_presence` 0,06–0,21), et une partie du macro sans événement. Un support qui pose beaucoup de balises n'est pas récompensé par le WPA ; il faut continuer à pondérer la vision dans une note complète si on la veut polyvalente.
-- **Biais par rôle** : les moyennes brutes de WPA/M diffèrent : JUNGLE **+0,129**, MIDDLE +0,028, UTILITY −0,033, BOTTOM −0,066, TOP −0,069 point/min. Ce n'est pas un bug du WPA mais la conséquence des kills/morts : le support gagne 3,8 pts/min de tueur et 11,4 d'assistants pour −16,1 de morts par partie, le TOP 10,4 + 3,0 pour −15,3, etc. Il faut donc toujours classer **en percentile dans le rôle** (ce que fait déjà le moteur et ce que font les notes) ; un nombre brut de WPA/M ne se compare pas entre rôles.
-- **Composition des événements** : les kills pèsent 20,08 M pts de |WPA| (76 % du total), les plaques 3,93 M (15 %), les dragons 1,12 M, les barons 0,76 M, le reste < 0,4 M. Les **tours et hérauts ont un WPA moyen négatif** (−0,22 et −0,95 pt par événement) : les coefficients du modèle sont négatifs (`tower_diff` −0,007, `herald_diff` −0,06 en log-odds), par colinéarité avec les plaques (chaque tour en détruit 5 dans cette saison) et le reste de l'état. Cela ne touche **pas** le WPA des kills (seuls `kill_diff` et `kill_diff_m` changent entre l'avant et l'après d'un kill), mais cela rend le WPA des tours inutilisable tel quel.
+- **What it captures well**: lane differentials (0.55–0.77), damage (0.41–0.47 except UTILITY 0.17), kill participation (0.37–0.48) and especially survival (0.59–0.65). WPA is in fact strongly correlated with gold/XP differentials at 15 min because winning lane brings kills and avoids deaths.
+- **What it misses**: **vision** (0.00–0.14, despite very high stability of 0.77–0.93: it is a real skill that WPA does not see), **team objectives** (`obj_presence` 0.06–0.21), and part of macro without events. A support who places many wards is not rewarded by WPA; vision must keep its weight in a complete rating if we want it to be versatile.
+- **Role bias**: raw WPA/M means differ: JUNGLE **+0.129**, MIDDLE +0.028, UTILITY −0.033, BOTTOM −0.066, TOP −0.069 point/min. This is not a WPA bug but a consequence of kills/deaths: the support earns 3.8 pts/min as killer and 11.4 as assistants for −16.1 deaths per game, TOP 10.4 + 3.0 for −15.3, etc. We must therefore always rank **by percentile within the role** (which the engine and the ratings already do); a raw WPA/M number is not comparable across roles.
+- **Event composition**: kills weigh 20.08 M pts of |WPA| (76% of the total), plates 3.93 M (15%), dragons 1.12 M, barons 0.76 M, the rest < 0.4 M. **Towers and heralds have a negative average WPA** (−0.22 and −0.95 pt per event): the model coefficients are negative (`tower_diff` −0.007, `herald_diff` −0.06 in log-odds), due to collinearity with plates (each tower destroys 5 in this season) and the rest of the state. This does **not** affect the kill WPA (only `kill_diff` and `kill_diff_m` change between before and after a kill), but it makes tower WPA unusable as is.
 
-![Valeur absolue du WPA par type d'événement](img/ratings-impact-events.png)
+![Absolute WPA value by event type](img/ratings-impact-events.png)
 
-## 2. Améliorer l'attribution ? Mesures et décision
+## 2. Improve attribution? Measurements and decision
 
-Toutes les variantes ont été mesurées sur la même coupure, jugées sur la moitié 1 : stabilité (corrélation fenêtre A / fenêtre B de la moyenne par joueur et rôle) et corrélation avec le winrate futur. Les variantes « non-kill » ajoutent les événements aujourd'hui non attribués à `wp_credit` (plaques, tours, inhibiteurs, dragons, héraut, baron, elder, grubs).
+All variants were measured on the same split, judged on half 1: stability (correlation between window A and window B of the per-player-role mean) and correlation with future win rate. The "non-kill" variants add events currently not credited to `wp_credit` (plates, towers, inhibitors, dragons, herald, baron, elder, grubs).
 
-| variante | stabilité (moyenne 5 rôles) | r winrate futur (moyenne 5 rôles) |
+| variant | stability (mean of 5 roles) | future win rate r (mean of 5 roles) |
 |---|---:|---:|
-| **actuel** (kills ; tueur 0,5, assistants 0,5, victime −1) | **0,487** | **0,113** |
-| victime −0,5 au lieu de −1 | 0,446 | 0,127 |
-| victime −0,75 | 0,458 | 0,122 |
-| tueur 0,35 / assistants 0,65 | 0,484 | 0,111 |
-| tueur 0,65 / assistants 0,35 | 0,495 | 0,113 |
-| parts égales entre tueur et assistants | 0,485 | 0,113 |
-| sans pénalité de mort | 0,557 | 0,109 |
-| + non-kill à l'acteur seul | 0,441 | 0,109 |
-| + non-kill à l'acteur et aux assistants (comme un kill) | 0,447 | 0,112 |
-| + non-kill partagé à parts égales dans l'équipe (1/5) | 0,448 | 0,111 |
+| **current** (kills; killer 0.5, assistants 0.5, victim −1) | **0.487** | **0.113** |
+| victim −0.5 instead of −1 | 0.446 | 0.127 |
+| victim −0.75 | 0.458 | 0.122 |
+| killer 0.35 / assistants 0.65 | 0.484 | 0.111 |
+| killer 0.65 / assistants 0.35 | 0.495 | 0.113 |
+| equal shares between killer and assistants | 0.485 | 0.113 |
+| without death penalty | 0.557 | 0.109 |
+| + non-kill to actor only | 0.441 | 0.109 |
+| + non-kill to actor and assistants (like a kill) | 0.447 | 0.112 |
+| + non-kill shared equally across the team (1/5) | 0.448 | 0.111 |
 
-Détail par rôle : `$WORK/out/attribution.csv` (par exemple la stabilité BOTTOM passe de 0,458 à 0,344 pour victime −0,5, et de 0,458 à 0,400 avec les non-kills ; UTILITY de 0,533 à 0,435 et 0,531).
+Per-role detail: `$WORK/out/attribution.csv` (for example BOTTOM stability goes from 0.458 to 0.344 for victim −0.5, and from 0.458 to 0.400 with non-kills; UTILITY from 0.533 to 0.435 and 0.531).
 
-Lecture :
+Reading:
 
-- **Partage tueur/assistants** : aucune variante n'est clairement meilleure ; le tueur à 0,65 améliore un peu la stabilité en UTILITY (0,561) mais baisse la prédiction du winrate futur dans presque tous les rôles ; tueur à 0,35 l'inverse. La règle 0,5/0,5 actuelle est un bon compromis.
-- **Pénalité de mort** : la réduire à 0,5 améliore le winrate futur moyen (+0,127) mais **effondre la stabilité** en BOTTOM (0,344) et UTILITY (0,435) : c'est un échange, pas un gain net. Supprimer la pénalité augmente la stabilité (0,557) mais retire l'information « mourir coûte » et n'améliore pas la prédiction du winrate futur (0,109 contre 0,113) ; ce n'est pas une mesure d'impact complète.
-- **Événements non attribués** : ils dégradent la stabilité dans tous les rôles (0,441–0,448 contre 0,487) et n'améliorent pas le winrate futur. Les plaques, qui représentent 15 % de la valeur absolue du WPA, n'ont pas d'assistant et 32 % n'ont pas d'acteur ; les objectifs sont des événements d'équipe ; le tour et le héraut ont un WPA négatif (cf. ci-dessus). Les rattacher à un joueur ajoute du bruit d'équipe et de l'arbitraire (qui a le dernier coup sur un baron ?).
+- **Killer/assistant split**: no variant is clearly better; killer at 0.65 slightly improves stability in UTILITY (0.561) but lowers future win rate prediction in almost all roles; killer at 0.35 does the reverse. The current 0.5/0.5 rule is a good compromise.
+- **Death penalty**: reducing it to 0.5 improves mean future win rate (+0.127) but **collapses stability** in BOTTOM (0.344) and UTILITY (0.435): it is a trade-off, not a net gain. Removing the penalty increases stability (0.557) but removes the "dying costs" information and does not improve future win rate prediction (0.109 against 0.113); it is not a complete impact measure.
+- **Unattributed events**: they degrade stability in all roles (0.441–0.448 against 0.487) and do not improve future win rate. Plates, which account for 15% of the absolute WPA value, have no assistant and 32% have no actor; objectives are team events; the tower and the herald have a negative WPA (see above). Attaching them to a player adds team noise and arbitrariness (who got the last hit on a baron?).
 
-**Décision : aucun changement de `transforms/wp/` ni de `metrics/wp_*.sql`.** Toutes les variantes mesurées sont soit moins stables, soit moins prédictives, soit conceptuellement incomplètes (sans la mort). On garde le WPA des kills comme cible fiable et indépendante de l'équipe, et on laisse la vision, la lane, les dégâts et les objectifs aux métriques dédiées (qui existent déjà) plutôt que de les forcer dans le WPA. `ratings/*.toml` n'est pas modifié non plus.
+**Decision: no change to `transforms/wp/` or `metrics/wp_*.sql`.** All measured variants are either less stable, less predictive, or conceptually incomplete (without death). We keep kill WPA as a reliable target independent of the team, and leave vision, laning, damage and objectives to dedicated metrics (which already exist) rather than forcing them into WPA. `ratings/*.toml` is not modified either.
 
-## 3. Revalider les notes contre le WPA futur
+## 3. Re-validating ratings against future WPA
 
-Notes recalculées sur la fenêtre A (percentiles de la fenêtre, formule du moteur, rétrécissement `k = 5`), jugées sur la moitié 1 contre le WPA/M moyen de la fenêtre B (même rôle). Entre parenthèses : corrélation avec le winrate futur de B.
+Ratings recomputed on window A (window percentiles, engine formula, shrinkage `k = 5`), judged on half 1 against mean WPA/M of window B (same role). In parentheses: correlation with future win rate of B.
 
-| rôle | joueurs | WPA passé (A→B) | `overall` | `laning` | `wpa_only` | `imp_auto` | `imp_auto_stab` |
+| role | players | past WPA (A→B) | `overall` | `laning` | `wpa_only` | `imp_auto` | `imp_auto_stab` |
 |---|---:|---:|---|---|---|---|---|
-| TOP | 411 | +0,495 | +0,422 (+0,190) | +0,362 (+0,177) | **+0,489** (+0,153) | +0,492 (+0,151) | +0,490 (+0,150) |
-| JUNGLE | 516 | +0,481 | +0,405 (+0,213) | +0,244 (+0,149) | **+0,476** (+0,216) | +0,453 (+0,227) | +0,436 (+0,222) |
-| MIDDLE | 569 | +0,526 | +0,472 (+0,258) | +0,363 (+0,207) | +0,529 (+0,213) | **+0,541** (+0,239) | +0,537 (+0,232) |
-| BOTTOM | 548 | +0,462 | +0,329 (+0,096) | +0,228 (+0,067) | +0,449 (+0,040) | +0,483 (+0,007) | **+0,484** (−0,005) |
-| UTILITY | 524 | +0,534 | +0,392 (+0,132) | +0,377 (+0,155) | +0,540 (+0,128) | +0,549 (+0,117) | **+0,554** (+0,115) |
-| **tous (z par rôle)** | **2568** | **+0,609** | +0,364 (+0,180) | +0,277 (+0,151) | +0,459 (+0,150) | +0,465 (+0,144) | +0,461 (+0,136) |
+| TOP | 411 | +0.495 | +0.422 (+0.190) | +0.362 (+0.177) | **+0.489** (+0.153) | +0.492 (+0.151) | +0.490 (+0.150) |
+| JUNGLE | 516 | +0.481 | +0.405 (+0.213) | +0.244 (+0.149) | **+0.476** (+0.216) | +0.453 (+0.227) | +0.436 (+0.222) |
+| MIDDLE | 569 | +0.526 | +0.472 (+0.258) | +0.363 (+0.207) | +0.529 (+0.213) | **+0.541** (+0.239) | +0.537 (+0.232) |
+| BOTTOM | 548 | +0.462 | +0.329 (+0.096) | +0.228 (+0.067) | +0.449 (+0.040) | +0.483 (+0.007) | **+0.484** (−0.005) |
+| UTILITY | 524 | +0.534 | +0.392 (+0.132) | +0.377 (+0.155) | +0.540 (+0.128) | +0.549 (+0.117) | **+0.554** (+0.115) |
+| **all (z by role)** | **2568** | **+0.609** | +0.364 (+0.180) | +0.277 (+0.151) | +0.459 (+0.150) | +0.465 (+0.144) | +0.461 (+0.136) |
 
-`wpa_only` = note ne contenant que `wp_wpa_per_min` (percentile dans le rôle, rétrécissement `k = 5` vers 50) : c'est la « note impact » directement le WPA lissé. `imp_auto` et `imp_auto_stab` sont des poids dérivés **uniquement sur la moitié 0** : `r_WPA_futur` ou `r_WPA_futur × stabilité`, gardés si positifs dans les deux plis et au-dessus de `2,6 / sqrt(n)`, normalisés pour que le maximum vaille 3 (même règle que l'étude winrate).
+`wpa_only` = rating containing only `wp_wpa_per_min` (percentile within the role, shrinkage `k = 5` towards 50): it is the "impact rating", directly the smoothed WPA. `imp_auto` and `imp_auto_stab` are weights derived **only on half 0**: `r_WPA_futur` or `r_WPA_futur × stability`, kept if positive in both folds and above `2.6 / sqrt(n)`, normalised so that the maximum is 3 (same rule as the win-rate study).
 
-![Notes contre WPA futur](img/ratings-impact-ratings-wpa.png)
+![Ratings against future WPA](img/ratings-impact-ratings-wpa.png)
 
-![Notes contre winrate futur](img/ratings-impact-ratings-wr.png)
+![Ratings against future win rate](img/ratings-impact-ratings-wr.png)
 
-### Ce que les chiffres disent
+### What the numbers say
 
-- **`overall` prédit le WPA futur (+0,33 à +0,47) mais moins bien que le WPA passé lui-même (+0,46 à +0,53)**. Ses poids non-WPA (vision en UTILITY, `fight_teamfight_win_rate` partout, une partie des dégâts et des objectifs en JUNGLE) diluent la prédiction de l'impact. Contrôlé par le WPA passé, `overall` n'ajoute presque rien : corrélation partielle +0,014 (TOP), −0,016 (JUNGLE), +0,051 (MIDDLE), −0,071 (BOTTOM), +0,049 (UTILITY). `laning` est encore plus loin du WPA futur.
-- **La note impact directe (`wpa_only`) est très proche du WPA passé** : elle prédit le WPA futur à +0,45–0,54, mieux que `overall` dans tous les rôles. Le rétrécissement change peu : `k = 5` donne 0,489 / 0,476 / 0,529 / 0,449 / 0,540 (TOP→UTILITY), `k = 10` 0,491 / 0,476 / 0,532 / 0,451 / 0,538, `k = 20` 0,488 / 0,472 / 0,531 / 0,451 / 0,533, `k = 40` 0,478 / 0,462 / 0,524 / 0,448 / 0,521. Un `k` autour de 10 est un peu meilleur en TOP/MIDDLE/BOTTOM, négligeable ailleurs ; le `k = 5` du moteur convient. En revanche cette note prédit moins le winrate futur que `overall` (BOTTOM 0,040 contre 0,096, TOP 0,153 contre 0,190, UTILITY 0,128 contre 0,132) : c'est normal, elle mesure autre chose.
-- **Les poids dérivés sur l'impact (`imp_auto`, `imp_auto_stab`) battent `overall` sur le WPA futur dans les cinq rôles** (+0,44–0,56 contre +0,33–0,47) et **ajoutent un signal net au WPA passé** : corrélation partielle avec le WPA futur, WPA passé contrôlé : TOP +0,122/+0,127, JUNGLE +0,059/+0,037, MIDDLE +0,193/+0,195, BOTTOM +0,199/+0,220, UTILITY +0,227/+0,245 (`imp_auto`/`imp_auto_stab`). C'est le signe qu'ils capturent des dimensions de l'impact futur que le seul WPA passé ne contient pas (lane, survie, participation).
-- **Mais ils perdent du winrate**, surtout en BOTTOM : `imp_auto_stab` y tombe à −0,005 contre +0,096 pour `overall`. En MIDDLE et JUNGLE ils font mieux ou presque aussi bien que `overall` (+0,232 contre +0,258 ; +0,222 contre +0,213), en TOP et UTILITY un peu moins (+0,150 contre +0,190 ; +0,115 contre +0,132). La divergence BOTTOM est réelle : dans ce rôle, `surv_deaths` prédit fortement le WPA futur (+0,47, corrélé positivement au WPA) mais **négativement/nullement le winrate futur** (−0,009), tandis que les dégâts par minute prédisent le winrate futur (+0,10) mais pas le WPA futur (−0,02). Un ADC qui meurt moins a un meilleur WPA futur mais pas un meilleur winrate futur — la cible « impact » et la cible « gagner » ne sont pas la même chose. À choisir, ou garder les deux notes.
+- **`overall` predicts future WPA (+0.33 to +0.47) but less well than past WPA itself (+0.46 to +0.53)**. Its non-WPA weights (vision in UTILITY, `fight_teamfight_win_rate` everywhere, part of damage and objectives in JUNGLE) dilute the prediction of impact. Controlled for past WPA, `overall` adds almost nothing: partial correlation +0.014 (TOP), −0.016 (JUNGLE), +0.051 (MIDDLE), −0.071 (BOTTOM), +0.049 (UTILITY). `laning` is even further from future WPA.
+- **The direct impact rating (`wpa_only`) is very close to past WPA**: it predicts future WPA at +0.45–0.54, better than `overall` in all roles. Shrinkage changes little: `k = 5` gives 0.489 / 0.476 / 0.529 / 0.449 / 0.540 (TOP→UTILITY), `k = 10` 0.491 / 0.476 / 0.532 / 0.451 / 0.538, `k = 20` 0.488 / 0.472 / 0.531 / 0.451 / 0.533, `k = 40` 0.478 / 0.462 / 0.524 / 0.448 / 0.521. A `k` around 10 is slightly better in TOP/MIDDLE/BOTTOM, negligible elsewhere; the engine's `k = 5` fits. On the other hand this rating predicts future win rate less than `overall` (BOTTOM 0.040 against 0.096, TOP 0.153 against 0.190, UTILITY 0.128 against 0.132): normal, it measures something else.
+- **Weights derived on impact (`imp_auto`, `imp_auto_stab`) beat `overall` on future WPA in all five roles** (+0.44–0.56 against +0.33–0.47) and **add a clear signal beyond past WPA**: partial correlation with future WPA, controlling for past WPA: TOP +0.122/+0.127, JUNGLE +0.059/+0.037, MIDDLE +0.193/+0.195, BOTTOM +0.199/+0.220, UTILITY +0.227/+0.245 (`imp_auto`/`imp_auto_stab`). This shows they capture dimensions of future impact that past WPA alone does not contain (lane, survival, participation).
+- **But they lose win rate**, especially in BOTTOM: `imp_auto_stab` drops there to −0.005 against +0.096 for `overall`. In MIDDLE and JUNGLE they do better or almost as well as `overall` (+0.232 against +0.258; +0.222 against +0.213), in TOP and UTILITY slightly less (+0.150 against +0.190; +0.115 against +0.132). The BOTTOM divergence is real: in this role, `surv_deaths` strongly predicts future WPA (+0.47, positively correlated with WPA) but **negatively/not at all future win rate** (−0.009), while damage per minute predicts future win rate (+0.10) but not future WPA (−0.02). An ADC who dies less has a better future WPA but not a better future win rate — the "impact" target and the "winning" target are not the same thing. Pick one, or keep both ratings.
 
-### Quelles métriques prédisent l'impact futur, lesquelles sont du bruit
+### Which metrics predict future impact, which are noise
 
-Pour chaque rôle, corrélation du percentile en fenêtre A avec le WPA/M futur (moyennes des plis ; fenêtre B) et stabilité :
+For each role, correlation of the percentile in window A with future WPA/M (fold means; window B) and stability:
 
-| famille (métriques) | r WPA futur par rôle (TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY) | lecture |
+| family (metrics) | future WPA r per role (TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY) | reading |
 |---|---|---|
-| `wp_wpa_per_min` | +0,46 / +0,46 / +0,51 / +0,44 / +0,53 | la base, stable (0,44–0,54) |
-| `surv_deaths`, `surv_dead_time_share`, `surv_life_length`, `surv_deaths_per_min_*` | +0,31–0,53 selon rôle (BOTTOM 0,47, UTILITY 0,53) | très fort pour le WPA, très stable (0,62–0,70) ; bruit pour le winrate en BOTTOM |
-| `lane_ka_diff_15`, `lane_xp_diff_15`, `gold_diff_15` | +0,24–0,38 (lane_ka), +0,09–0,34 | le lane précède l'impact ; stabilité 0,38–0,55 |
-| `kill_participation`, `kill_damage_participation` | +0,15–0,30 | participer aux kills ; stable (0,44–0,53) |
-| `fight_duel_win_rate` | +0,20–0,40 | utile mais stabilité moyenne (0,22–0,49) |
-| `fight_damage_per_min` | +0,10 / +0,10 / +0,16 / −0,02 / −0,04 | prédit le winrate, pas l'impact en BOTTOM/UTILITY |
-| `vis_wards_per_min`, `vis_control_wards`, `vis_wards_killed_per_min` | ≈ 0 (−0,07 à +0,08) | **bruit pour le WPA futur**, très stable (0,77–0,93) : décrit le rôle, pas l'impact futur |
-| `obj_presence`, `obj_dragon_presence`, `obj_team_*` | ≈ 0 (−0,03 à +0,10) | bruit pour l'impact futur |
-| `fight_teamfight_win_rate` | +0,08–0,15 | faible, instable (0,05–0,09) : conséquence du résultat d'équipe |
+| `wp_wpa_per_min` | +0.46 / +0.46 / +0.51 / +0.44 / +0.53 | the base, stable (0.44–0.54) |
+| `surv_deaths`, `surv_dead_time_share`, `surv_life_length`, `surv_deaths_per_min_*` | +0.31–0.53 depending on role (BOTTOM 0.47, UTILITY 0.53) | very strong for WPA, very stable (0.62–0.70); noise for win rate in BOTTOM |
+| `lane_ka_diff_15`, `lane_xp_diff_15`, `gold_diff_15` | +0.24–0.38 (lane_ka), +0.09–0.34 | lane precedes impact; stability 0.38–0.55 |
+| `kill_participation`, `kill_damage_participation` | +0.15–0.30 | participating in kills; stable (0.44–0.53) |
+| `fight_duel_win_rate` | +0.20–0.40 | useful but moderate stability (0.22–0.49) |
+| `fight_damage_per_min` | +0.10 / +0.10 / +0.16 / −0.02 / −0.04 | predicts win rate, not impact in BOTTOM/UTILITY |
+| `vis_wards_per_min`, `vis_control_wards`, `vis_wards_killed_per_min` | ≈ 0 (−0.07 to +0.08) | **noise for future WPA**, very stable (0.77–0.93): describes the role, not future impact |
+| `obj_presence`, `obj_dragon_presence`, `obj_team_*` | ≈ 0 (−0.03 to +0.10) | noise for future impact |
+| `fight_teamfight_win_rate` | +0.08–0.15 | weak, unstable (0.05–0.09): consequence of the team result |
 
-![Métriques et WPA futur](img/ratings-impact-future.png)
+![Metrics and future WPA](img/ratings-impact-future.png)
 
-### Poids proposés (sans toucher à `ratings/*.toml`)
+### Proposed weights (without touching `ratings/*.toml`)
 
-**Poids automatiques d'impact** (`imp_auto_stab`, dérivés sur la moitié 0 ; les 12 premiers par rôle, le reste dans `$WORK/out/weights.csv`) :
+**Automatic impact weights** (`imp_auto_stab`, derived on half 0; first 12 per role, the rest in `$WORK/out/weights.csv`):
 
-- **TOP** : `surv_deaths` 3, `surv_dead_time_share` 2,82, `surv_solo_deaths` 2,82, `surv_deaths_per_min_early` 2,76, `wp_wpa_per_min` 2,58, `surv_deaths_per_min_mid` 2,37, `surv_life_length` 2,32, `fight_duel_win_rate` 2,2, `lane_xp_diff_15` 1,96, `gold_diff_15` 1,76, `lane_ka_diff_15` 1,75, `lane_cs_diff_15` 1,41.
-- **JUNGLE** : `wp_wpa_per_min` 3, `eco_gold_share` 2,78, `kill_participation` 2,25, `kill_damage_per_min` 2,22, `surv_deaths_per_min_early` 2,13, `gold_diff_15` 2,1, `surv_deaths` 2,04, `fight_damage_share` 1,9, `kill_damage_participation` 1,88, `surv_deaths_per_min_mid` 1,83, `kill_damage_share` 1,82, `lane_solo_kills` 1,78.
-- **MIDDLE** : `surv_dead_time_share` 3, `surv_deaths` 2,91, `surv_deaths_per_min_mid` 2,77, `surv_life_length` 2,61, `surv_deaths_per_min_early` 2,5, `wp_wpa_per_min` 2,48, `surv_solo_deaths` 2,18, `fight_duel_win_rate` 1,63, `surv_tower_deaths` 1,6, `lane_ka_diff_15` 1,58, `surv_gank_deaths` 1,51, `obj_deaths_before_obj` 1,46.
-- **BOTTOM** : `surv_dead_time_share` 3, `surv_deaths` 2,95, `surv_deaths_per_min_early` 2,79, `surv_life_length` 2,67, `surv_deaths_per_min_mid` 2,5, `wp_wpa_per_min` 1,77, `surv_solo_deaths` 1,44, `fight_teamfight_survival` 1,2, `obj_deaths_before_obj` 1,2, `lane_cs_15` 1,19, `vis_wards_per_min_early` 1,03, `cs_per_min_10` 0,97.
-- **UTILITY** : `surv_deaths` 3, `surv_dead_time_share` 2,94, `surv_deaths_per_min_early` 2,91, `surv_life_length` 2,74, `surv_deaths_per_min_mid` 2,63, `wp_wpa_per_min` 2,28, `surv_gank_deaths` 1,85, `fight_teamfight_survival` 1,68, `surv_deaths_per_min_late` 1,44, `obj_deaths_before_obj` 1,33, `surv_solo_deaths` 1,28, `fight_kp_late` 0,99.
+- **TOP**: `surv_deaths` 3, `surv_dead_time_share` 2.82, `surv_solo_deaths` 2.82, `surv_deaths_per_min_early` 2.76, `wp_wpa_per_min` 2.58, `surv_deaths_per_min_mid` 2.37, `surv_life_length` 2.32, `fight_duel_win_rate` 2.2, `lane_xp_diff_15` 1.96, `gold_diff_15` 1.76, `lane_ka_diff_15` 1.75, `lane_cs_diff_15` 1.41.
+- **JUNGLE**: `wp_wpa_per_min` 3, `eco_gold_share` 2.78, `kill_participation` 2.25, `kill_damage_per_min` 2.22, `surv_deaths_per_min_early` 2.13, `gold_diff_15` 2.1, `surv_deaths` 2.04, `fight_damage_share` 1.9, `kill_damage_participation` 1.88, `surv_deaths_per_min_mid` 1.83, `kill_damage_share` 1.82, `lane_solo_kills` 1.78.
+- **MIDDLE**: `surv_dead_time_share` 3, `surv_deaths` 2.91, `surv_deaths_per_min_mid` 2.77, `surv_life_length` 2.61, `surv_deaths_per_min_early` 2.5, `wp_wpa_per_min` 2.48, `surv_solo_deaths` 2.18, `fight_duel_win_rate` 1.63, `surv_tower_deaths` 1.6, `lane_ka_diff_15` 1.58, `surv_gank_deaths` 1.51, `obj_deaths_before_obj` 1.46.
+- **BOTTOM**: `surv_dead_time_share` 3, `surv_deaths` 2.95, `surv_deaths_per_min_early` 2.79, `surv_life_length` 2.67, `surv_deaths_per_min_mid` 2.5, `wp_wpa_per_min` 1.77, `surv_solo_deaths` 1.44, `fight_teamfight_survival` 1.2, `obj_deaths_before_obj` 1.2, `lane_cs_15` 1.19, `vis_wards_per_min_early` 1.03, `cs_per_min_10` 0.97.
+- **UTILITY**: `surv_deaths` 3, `surv_dead_time_share` 2.94, `surv_deaths_per_min_early` 2.91, `surv_life_length` 2.74, `surv_deaths_per_min_mid` 2.63, `wp_wpa_per_min` 2.28, `surv_gank_deaths` 1.85, `fight_teamfight_survival` 1.68, `surv_deaths_per_min_late` 1.44, `obj_deaths_before_obj` 1.33, `surv_solo_deaths` 1.28, `fight_kp_late` 0.99.
 
-Ces poids sont **très redondants** (plusieurs métriques de survie mesurent presque la même chose sur quelques parties) : c'est la limite de la règle automatique déjà vue dans l'étude winrate. Proposition raisonnée plus courte, si l’on veut une note d'impact lisible (à mesurer avant adoption) :
+These weights are **very redundant** (several survival metrics measure nearly the same thing over a few games): this is the limit of the automatic rule already seen in the win-rate study. A shorter reasoned proposal, if we want a readable impact rating (to be measured before adoption):
 
-- **TOP** : `wp_wpa_per_min` 3, `surv_deaths` 2,5, `lane_xp_diff_15` 2, `lane_ka_diff_15` 2, `gold_diff_15` 1,5, `kill_participation` 1,5, `fight_damage_per_min` 1, `surv_dead_time_share` 1.
-- **JUNGLE** : `wp_wpa_per_min` 3, `kill_participation` 2,5, `gold_diff_15` 2, `surv_deaths` 2, `kill_damage_per_min` 1,5, `lane_ka_diff_15` 1,5, `fight_kp_early` 1,5, `fight_damage_share` 1,5.
-- **MIDDLE** : `wp_wpa_per_min` 3, `surv_deaths` 2,5, `lane_xp_diff_15` 2, `lane_ka_diff_15` 2, `gold_diff_15` 1,5, `kill_participation` 1,5, `fight_damage_per_min` 1.
-- **BOTTOM** : `surv_deaths` 3, `wp_wpa_per_min` 2,5, `lane_xp_diff_15` 1,5, `gold_diff_15` 1,5, `lane_ka_diff_15` 1, `kill_participation` 1, `surv_dead_time_share` 1.
-- **UTILITY** : `surv_deaths` 3, `wp_wpa_per_min` 2,5, `kill_participation` 2, `fight_teamfight_survival` 1,5, `lane_ka_diff_15` 1,5, `surv_life_length` 1,5, `surv_gank_deaths` 1, `fight_kp_mid` 1.
+- **TOP**: `wp_wpa_per_min` 3, `surv_deaths` 2.5, `lane_xp_diff_15` 2, `lane_ka_diff_15` 2, `gold_diff_15` 1.5, `kill_participation` 1.5, `fight_damage_per_min` 1, `surv_dead_time_share` 1.
+- **JUNGLE**: `wp_wpa_per_min` 3, `kill_participation` 2.5, `gold_diff_15` 2, `surv_deaths` 2, `kill_damage_per_min` 1.5, `lane_ka_diff_15` 1.5, `fight_kp_early` 1.5, `fight_damage_share` 1.5.
+- **MIDDLE**: `wp_wpa_per_min` 3, `surv_deaths` 2.5, `lane_xp_diff_15` 2, `lane_ka_diff_15` 2, `gold_diff_15` 1.5, `kill_participation` 1.5, `fight_damage_per_min` 1.
+- **BOTTOM**: `surv_deaths` 3, `wp_wpa_per_min` 2.5, `lane_xp_diff_15` 1.5, `gold_diff_15` 1.5, `lane_ka_diff_15` 1, `kill_participation` 1, `surv_dead_time_share` 1.
+- **UTILITY**: `surv_deaths` 3, `wp_wpa_per_min` 2.5, `kill_participation` 2, `fight_teamfight_survival` 1.5, `lane_ka_diff_15` 1.5, `surv_life_length` 1.5, `surv_gank_deaths` 1, `fight_kp_mid` 1.
 
-Deux garde-fous avant d'appliquer ces poids :
+Two safeguards before applying these weights:
 
-1. **Une note d'impact n'est pas une note de winrate** : en BOTTOM elle échange ~0,10 de corrélation au winrate futur contre ~0,15 de corrélation au WPA futur. Si `overall` doit rester la note de référence pour gagner, mieux vaut garder `overall` (en retirant `fight_teamfight_win_rate`, `obj_presence`/`obj_dragon_presence` en JUNGLE) et proposer la note impact comme note séparée (fichier `impact.toml`), ou une moyenne des deux notes.
-2. La note `wpa_only` (poids unique `wp_wpa_per_min = 1`) est déjà disponible sans nouveau fichier si on veut une note « impact » minimale et très stable ; avec un `k` de 10, elle est légèrement meilleure qu'à 5 en TOP/MIDDLE/BOTTOM. La vision reste à zéro dans une note d'impact stricte ; elle garde sa place dans les notes orientées winrate.
+1. **An impact rating is not a win-rate rating**: in BOTTOM it trades ~0.10 correlation with future win rate for ~0.15 correlation with future WPA. If `overall` must remain the reference rating for winning, it is better to keep `overall` (removing `fight_teamfight_win_rate`, `obj_presence`/`obj_dragon_presence` in JUNGLE) and offer the impact rating as a separate rating (file `impact.toml`), or an average of the two ratings.
+2. The `wpa_only` rating (single weight `wp_wpa_per_min = 1`) is already available without a new file if we want a minimal, very stable "impact" rating; with a `k` of 10, it is slightly better than at 5 in TOP/MIDDLE/BOTTOM. Vision remains at zero in a strict impact rating; it keeps its place in win-rate-oriented ratings.
 
-## Fichiers et reproductibilité
+## Files and reproducibility
 
-- `scripts/ratings-impact.sh` : prépare la base (liens durs des 1 000 premiers lots, transform), écrit les vues `wp_states`/`wp_events` depuis `transforms/wp/`, lance le SQL, le résumé Python et les PNG Playwright.
-- `scripts/ratings-impact.sql` : cibles WPA et winrate, stabilité, fiabilité split-half, coéquipiers, corrélations métriques, événements, poids automatiques, variantes d'attribution.
-- `scripts/ratings-impact.py` : tableaux du rapport et `charts.html` (SVG inline).
-- `scripts/ratings-impact-charts.mjs` : capture de `charts.html` en PNG par Playwright (`cd web && node …`).
+- `scripts/ratings-impact.sh`: prepares the base (hard links of the first 1,000 lots, transform), writes the `wp_states`/`wp_events` views from `transforms/wp/`, runs the SQL, the Python summary and the Playwright PNGs.
+- `scripts/ratings-impact.sql`: WPA and win-rate targets, stability, split-half reliability, teammates, metric correlations, events, automatic weights, attribution variants.
+- `scripts/ratings-impact.py`: report tables and `charts.html` (inline SVG).
+- `scripts/ratings-impact-charts.mjs`: captures `charts.html` to PNG via Playwright (`cd web && node …`).
 - `docs/img/ratings-impact-{stability,teammates,events,misses,future,ratings-wpa,ratings-wr}.png`.
-- Aucun changement dans `transforms/wp/`, `metrics/wp_*.sql`, `ratings/*.toml` ni dans le Rust. Pas de commit.
+- No change to `transforms/wp/`, `metrics/wp_*.sql`, `ratings/*.toml` or the Rust code; no commit.
 
-### Doutes et ce qui reste
+### Doubts and what remains
 
-- **Jeu de données** : premiers 1 000 lots de la collecte (histoires complètes des premiers joueurs lus, fin de fenêtre tronquée pour les derniers) ; la coupure à 12 jours laisse 411 à 569 joueurs jugés par rôle sur la moitié 1, soit des IC de ±0,05–0,08 sur les corrélations de métriques. Une validation sur un tirage aléatoire de lots ou la collecte complète confirmerait les chiffres.
-- **WPA et objectifs/tours** : le coefficient négatif de `tower_diff` et `herald_diff` du modèle (colinéarité avec les plaques) est un défaut du modèle de probabilité de victoire, sans effet sur le WPA des kills (seuls les termes de kill changent entre avant/après un kill) mais il faudrait le corriger avant de créditer un jour les tours. Je n'y ai pas touché pour ne pas modifier la cible et les notes en même temps.
-- **Attribution** : je n'ai pas testé de partage pondéré par les dégâts de `riot_kill_damage` (données d'événement disponibles) ni de crédit aux « présents » sur les objectifs ; les variantes testées (tueur/assistants/victime, acteur/assistants/équipe pour les non-kills) ne sont pas nettes.
-- **Poids automatiques** : dérivés sur une seule moitié et sélectionnés sur un seuil ; les nombreuses métriques de survie sont redondantes. Un ridge sur les percentiles ou une pénalité de redondance serait la suite propre, comme dans l'étude winrate.
-- **BOTTOM** : la divergence WPA/winrate y est frappante (survie contre dégâts) ; c'est le rôle où le choix de cible change le plus le classement (corrélation de rang `overall`/`imp_auto_stab` 0,57 contre 0,84–0,86 en TOP/JUNGLE/MIDDLE).
+- **Dataset**: first 1,000 lots of the collection (full histories for the first players read, truncated end of window for the last ones); the 12-day split leaves 411 to 569 players judged per role on half 1, i.e. CIs of ±0.05–0.08 on metric correlations. A validation on a random draw of lots or on the full collection would confirm the figures.
+- **WPA and objectives/towers**: the negative coefficient of `tower_diff` and `herald_diff` in the model (collinearity with plates) is a defect of the win-probability model, with no effect on kill WPA (only the kill terms change between before/after a kill), but it should be fixed before ever crediting towers. I did not touch it so as not to change the target and the ratings at the same time.
+- **Attribution**: I did not test a damage-weighted split of `riot_kill_damage` (event data available) nor credit to "present" players on objectives; the tested variants (killer/assistants/victim, actor/assistants/team for non-kills) are not clear-cut.
+- **Automatic weights**: derived on a single half and selected on a threshold; the many survival metrics are redundant. A ridge on percentiles or a redundancy penalty would be the clean next step, as in the win-rate study.
+- **BOTTOM**: the WPA/win-rate divergence there is striking (survival against damage); it is the role where the choice of target changes the ranking most (rank correlation `overall`/`imp_auto_stab` 0.57 against 0.84–0.86 in TOP/JUNGLE/MIDDLE).

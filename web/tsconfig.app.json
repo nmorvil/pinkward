@@ -15,7 +15,7 @@
     "moduleDetection": "force",
     "noEmit": true,
 
-    /* Linting : strict, et rien d'implicite (un index peut manquer, une branche doit rendre) */
+    /* Linting: strict, nothing implicit (an index can be missing, a branch must return) */
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitReturns": true,

@@ -66,7 +66,7 @@ if (want("full")) {
   for (const [w, h] of [[1440, 900], [1920, 1080]]) {
     const { ctx, page } = await open(w, h)
     const height = await page.evaluate(() => document.documentElement.scrollHeight)
-    console.log(`page ${w}: ${height} px de haut`)
+    console.log(`page ${w}: ${height} px tall`)
     await page.screenshot({ path: join(out, `kit-${w}.png`), fullPage: true })
     await ctx.close()
   }
@@ -81,7 +81,7 @@ if (want("charts")) {
       await page.locator(`#${id}`).screenshot({ path: join(out, `kit-${w}-graph-${id}.png`) })
     }
     if (w === 1440) {
-      // Survols.
+      // Hovers.
       await page.locator("#essaim").scrollIntoViewIfNeeded()
       const dots = page.locator("#essaim .ui-dot.hi").first()
       await dots.hover({ force: true })
@@ -147,11 +147,11 @@ if (want("charts")) {
       await page.locator("#essaim").scrollIntoViewIfNeeded()
       await page.locator("#essaim .ui-dot.hi").first().tap({ force: true })
       await page.waitForTimeout(300)
-      console.log("info-bulle au toucher :", await page.locator("#essaim .ui-chart-tip").count())
+      console.log("tooltip on touch:", await page.locator("#essaim .ui-chart-tip").count())
       await page.locator("#essaim").first().screenshot({ path: join(out, "kit-390-graph-essaim-toucher.png") })
       await page.locator("#pizza .ui-shape.tone-4").first().tap({ force: true })
       await page.waitForTimeout(300)
-      console.log("pizza au toucher :", await page.locator("#pizza .ui-chart-tip").count())
+      console.log("pizza on touch:", await page.locator("#pizza .ui-chart-tip").count())
       await page.locator("#pizza").screenshot({ path: join(out, "kit-390-graph-pizza-toucher.png") })
     }
     await ctx.close()
@@ -259,11 +259,11 @@ if (want("detail")) {
           rowBottom: Math.round(r.getBoundingClientRect().bottom),
           scrollBottom: Math.round(sc.getBoundingClientRect().bottom)
         }
-        : "aucune"
+        : "none"
     })
   )
   await page.locator(".kit-table").screenshot({ path: join(out, "kit-table-keyboard.png") })
-  // Overlays ouverts.
+  // Open overlays.
   await page.keyboard.press("Control+k")
   await page.waitForTimeout(400)
   await page.keyboard.type("lun")

@@ -5,8 +5,8 @@ ratings in `ratings/` and the lab settings in `pinkward.toml`. The engine knows 
 fields; it runs the SQL and serves the result.
 
 The commands below assume a release build (`cargo build --release`), with the binary at `target/release/pinkward`
-(or `cargo run --release -- <command>`). On a build machine, run the heavy commands through the project wrappers
-(`cargo test`, `scripts/check-all.sh`, ...).
+(or `cargo run --release -- <command>`). The first build compiles DuckDB: on a machine with less than 16 GB of
+memory, limit it with `export CARGO_BUILD_JOBS=6`.
 
 ## Before you start
 
@@ -200,24 +200,54 @@ not) and adds their games to the collection. They are marked `tracked` in `/api/
 `tracked=true` keeps only them; their player sheet is available even before they have games in the period. Remove a
 name from the list to stop tracking the player without removing the games already collected.
 
-## 6. Check nothing broke
+## 6. Change the screens
+
+The interface is in `web/` (TypeScript, [Effect UI](https://ui.effect.website); `docs/effect-ui.md` is the short
+version). Run it with `npm run dev` in `web/` against a running `pinkward serve`, or on the bundled sample data with
+`?mock=1` in the address (no API needed).
+
+**Reorder, remove or add a block of the player sheet.** The sheet is the list `PLAYER_BLOCKS` in
+`web/src/screens/player.ts`: each entry is a key and a function of the sheet (`d`, the player's detail from the API;
+`entries`, every metric with its value and percentile; `o`, the filters and context). Move an entry to move the
+block, delete it to remove the block, or add one:
+
+```ts
+// a second metric grid, with the vision metrics only
+{ key: "vision", view: ({ entries, h }) => AllMetrics(h, entries.filter((e) => e.m.category === "vision")) }
+```
+
+A block is a function of plain data: anything of `web/src/ui/` fits in it (see the blocks already there, such as
+`Champions` or `Form`, for loads that depend on the sheet's filters).
+
+**Add a screen.** A screen of its own is a page: an Effect UI component in a file, plus one entry in `PAGES`
+(`web/src/screens/pages.ts`) with its path, label, icon and sidebar section. It appears at `#/<path>`, in the sidebar
+and in the command palette (⌘K), and its code loads on first visit. `web/src/examples/metricsPage.ts` is a complete
+page (it loads the metric catalog and lists it by category) with the entry to paste in its header comment.
+
+**Build with the library.** Tables, percentile bars, charts (radar, pizza, swarm, scatter, map, heatmap), share cards:
+`web/src/ui/`, documented in `docs/ui.md` and shown live at `#/kit`. Every text goes through `t()` and the
+dictionary in `web/src/i18n/lang/` (the compiler checks that each language has every key).
+
+**Change the look.** Colours, fonts and spacing are CSS variables in `web/src/design/tokens.css` (`docs/ui.md`,
+"Changing the theme").
+
+## 7. Check nothing broke
 
 Run the full gate before every merge:
 
 ```sh
-./scripts/check-all.sh
 scripts/check-all.sh
 ```
 
 It runs, in order:
 
 1. `cargo fmt --check`;
-2. `cargo clippy -j 6 --all-targets -- -D warnings`;
-3. `cargo test -j 6` — unit and integration tests, including the validator tests and the metric expectations on the
+2. `cargo clippy --all-targets -- -D warnings`;
+3. `cargo test` — unit and integration tests, including the validator tests and the metric expectations on the
    fixtures;
 4. `pinkward check` — the SQL/TOML validator;
 5. `scripts/perf-check.sh` — the frozen performance set with its budgets (full pass, one new
-   lot, nothing new, API latency);
+   lot, nothing new, API latency); skipped when there is no set, make yours once with `scripts/perf-set.py`;
 6. `npm run e2e` in `web/` — Playwright end-to-end tests of the built front on the mock (`?mock=1`): main journeys,
    console errors and horizontal overflow at 390 and 1440 px (under a minute, no API or network needed).
 

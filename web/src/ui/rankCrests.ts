@@ -1,5 +1,5 @@
-// Les mini-blasons de rang officiels (CommunityDragon, ranked-mini-crests/*.svg), intégrés en ligne : aucune requête.
-// Généré une fois depuis les fichiers d'origine ; les teintes sont celles du dessin officiel.
+// Official ranked mini-crests (CommunityDragon, ranked-mini-crests/*.svg), inlined: no request.
+// Generated once from the original files; the colours are those of the official artwork.
 export interface Crest {
   readonly viewBox: string
   readonly paths: ReadonlyArray<readonly [d: string, fill: string]>
