@@ -33,7 +33,9 @@ if [ -n "${PINKWARD_BIN:-}" ]; then
     cp "$PINKWARD_BIN" "$bin"   # a binary already built (agents sharing one cargo target)
 else
     (cd "$root" && cargo build --release --quiet)
-    cp "${CARGO_TARGET_DIR:-$root/target}/release/pinkward" "$bin"
+    # `cargo metadata` gives the target directory actually used (a local .cargo/config.toml may set it).
+    target_dir=$(cd "$root" && cargo metadata --format-version 1 --no-deps | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')
+    cp "$target_dir/release/pinkward" "$bin"
 fi
 
 mkdir -p "$work/data/riot"
