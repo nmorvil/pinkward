@@ -1,10 +1,10 @@
 //! The players page, its filters and sorting, and the champions played list.
 use super::catalog::{
-    built, catalog, default_rating, has_table, lit, nonempty, period, query_json, CATALOG,
+    built, catalog, default_rating, has_table, nonempty, period, placeholders, query_json, CATALOG,
 };
 use super::http::{span, BadRequest, SPANS};
 use anyhow::Result;
-use duckdb::Connection;
+use duckdb::{params_from_iter, Connection};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::time::Instant;
@@ -52,25 +52,27 @@ pub fn players_page(conn: &Connection, q: &PlayersQuery) -> Result<Value> {
     // `player_list` holds, per period, the players with games in it, their columns, the percentiles and the ratings
     // of their main role: a page is a scan of one table.
     let mut join = String::new();
+    let mut join_args: Vec<String> = vec![];
     let mut wheres = vec![format!("p.period_days = {}", per.days)];
+    let mut where_args: Vec<String> = vec![];
     if let Some(role) = nonempty(&q.role) {
-        wheres.push(format!("p.main_role = '{}'", lit(&role.to_uppercase())));
+        wheres.push("p.main_role = ?".into());
+        where_args.push(role.to_uppercase());
     }
     if let Some(text) = nonempty(&q.q) {
-        wheres.push(format!(
-            "contains(lower(p.riot_id), lower('{}'))",
-            lit(text)
-        ));
+        wheres.push("contains(lower(p.riot_id), lower(?))".into());
+        where_args.push(text.to_string());
     }
     if let Some(tiers) = nonempty(&q.tier) {
-        wheres.push(tier_filter(tiers)?);
+        wheres.push(tier_filter(tiers, &mut where_args)?);
     }
     for (name, v, op) in [("lp_min", &q.lp_min, ">="), ("lp_max", &q.lp_max, "<=")] {
         if let Some(s) = nonempty(v) {
             let n = s
                 .parse::<i64>()
                 .map_err(|_| BadRequest(format!("{name} must be a number, got {s:?}")))?;
-            wheres.push(format!("p.league_points {op} {n}"));
+            wheres.push(format!("p.league_points {op} CAST(? AS BIGINT)"));
+            where_args.push(n.to_string());
         }
     }
     match nonempty(&q.tracked) {
@@ -82,11 +84,10 @@ pub fn players_page(conn: &Connection, q: &PlayersQuery) -> Result<Value> {
         }
     }
     if let Some(ids) = &q.ids {
-        let ids: Vec<String> = ids
+        let ids: Vec<&str> = ids
             .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|s| format!("pw_player_id('{}')", lit(s)))
             .collect();
         if ids.len() > IDS_MAX {
             return Err(BadRequest(format!("ids takes at most {IDS_MAX} puuids")).into());
@@ -94,7 +95,12 @@ pub fn players_page(conn: &Connection, q: &PlayersQuery) -> Result<Value> {
         wheres.push(if ids.is_empty() {
             "false".into()
         } else {
-            format!("p.player_id IN ({})", ids.join(", "))
+            let list = (0..ids.len())
+                .map(|_| "pw_player_id(?)")
+                .collect::<Vec<_>>()
+                .join(", ");
+            where_args.extend(ids.iter().map(|s| (*s).to_string()));
+            format!("p.player_id IN ({list})")
         });
     }
     let dir = match nonempty(&q.dir).map(str::to_lowercase).as_deref() {
@@ -153,15 +159,18 @@ pub fn players_page(conn: &Connection, q: &PlayersQuery) -> Result<Value> {
             None if has_ratings => default_rating(conn)?,
             None => None,
         };
+        join_args.push(rating.as_deref().unwrap_or_default().to_string());
+        join_args.push(champion.to_string());
         let role = nonempty(&q.role)
-            .map(|r| format!(" AND role = '{}'", lit(&r.to_uppercase())))
+            .map(|r| {
+                join_args.push(r.to_uppercase());
+                " AND role = ?"
+            })
             .unwrap_or_default();
         join.push_str(&format!(
             " JOIN (SELECT player_id, arg_max(score, games) AS champion_rating, max(games) AS champion_games, arg_max(role, games) AS champion_role FROM player_rating
-               WHERE rating = '{}' AND period_days = {} AND lower(champion) = lower('{}'){role} GROUP BY player_id) cr ON cr.player_id = p.player_id",
-            lit(rating.as_deref().unwrap_or_default()),
-            per.days,
-            lit(champion)
+               WHERE rating = ? AND period_days = {} AND lower(champion) = lower(?){role} GROUP BY player_id) cr ON cr.player_id = p.player_id",
+            per.days
         ));
         champion_cols = ", cr.champion_rating, cr.champion_games, cr.champion_role".into();
         if nonempty(&q.sort).is_none() || sort_rating.is_some() {
@@ -171,6 +180,8 @@ pub fn players_page(conn: &Connection, q: &PlayersQuery) -> Result<Value> {
     let limit = parse_n("limit", &q.limit, 50)?.min(PAGE_MAX);
     let offset = parse_n("offset", &q.offset, 0)?;
     let from = format!("FROM player_list p {join} WHERE {}", wheres.join(" AND "));
+    let mut args = join_args;
+    args.extend(where_args);
     // The page and the total do not wait for each other. A window counting the rows next to the page carried every
     // matching row to the end of the query: 40 ms at 1,000,000 games, against 2 for the count alone.
     let page_sql = format!(
@@ -181,10 +192,10 @@ pub fn players_page(conn: &Connection, q: &PlayersQuery) -> Result<Value> {
     let count_sql = format!("SELECT count(*) {from}");
     let (mut page, total) = alongside(
         conn,
-        |conn| query_json(conn, &page_sql, &[]),
+        |conn| query_json(conn, &page_sql, &args),
         |conn| {
             let t = Instant::now();
-            let n: i64 = conn.query_row(&count_sql, [], |r| r.get(0))?;
+            let n: i64 = conn.query_row(&count_sql, params_from_iter(args.iter()), |r| r.get(0))?;
             span("count", t);
             Ok(n)
         },
@@ -225,26 +236,30 @@ pub fn players_page(conn: &Connection, q: &PlayersQuery) -> Result<Value> {
 
 /// `tier=MASTER,DIAMOND_I`: the players whose latest rank is one of the tiers, or one of the divisions of a tier
 /// (`<TIER>_<DIVISION>`). Names are Riot's, upper-cased; nothing here knows which tiers exist.
-fn tier_filter(list: &str) -> Result<String> {
+fn tier_filter(list: &str, args: &mut Vec<String>) -> Result<String> {
     let word = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphabetic());
-    let mut tiers = vec![];
-    let mut divisions = vec![];
+    let mut tiers: Vec<String> = vec![];
+    let mut divisions: Vec<(String, String)> = vec![];
     for item in list.split(',') {
         let item = item.trim().to_uppercase();
         if item.is_empty() {
             continue;
         }
-        match item.split_once('_') {
-            None if word(&item) => tiers.push(format!("'{item}'")),
-            Some((tier, division)) if word(tier) && word(division) => {
-                divisions.push(format!("('{tier}', '{division}')"))
-            }
-            _ => {
+        if let Some((tier, division)) = item.split_once('_') {
+            if !(word(tier) && word(division)) {
                 return Err(BadRequest(format!(
                     "unknown tier {item:?}, expected TIER or TIER_DIVISION"
                 ))
-                .into())
+                .into());
             }
+            divisions.push((tier.to_string(), division.to_string()));
+        } else if word(&item) {
+            tiers.push(item);
+        } else {
+            return Err(BadRequest(format!(
+                "unknown tier {item:?}, expected TIER or TIER_DIVISION"
+            ))
+            .into());
         }
     }
     if tiers.is_empty() && divisions.is_empty() {
@@ -252,10 +267,20 @@ fn tier_filter(list: &str) -> Result<String> {
     }
     let mut any = vec![];
     if !tiers.is_empty() {
-        any.push(format!("p.tier IN ({})", tiers.join(", ")));
+        let list = placeholders(tiers.len());
+        args.extend(tiers);
+        any.push(format!("p.tier IN ({list})"));
     }
     if !divisions.is_empty() {
-        any.push(format!("(p.tier, p.rank) IN ({})", divisions.join(", ")));
+        let list = (0..divisions.len())
+            .map(|_| "(?, ?)")
+            .collect::<Vec<_>>()
+            .join(", ");
+        for (tier, division) in divisions {
+            args.push(tier);
+            args.push(division);
+        }
+        any.push(format!("(p.tier, p.rank) IN ({list})"));
     }
     Ok(format!("({})", any.join(" OR ")))
 }
@@ -267,9 +292,14 @@ pub fn champions_played(conn: &Connection, q: &ChampionsQuery) -> Result<Value> 
         return Ok(json!([]));
     }
     let per = period(conn, q.period.as_deref())?;
-    let role = nonempty(&q.role).map_or(String::new(), |r| {
-        format!(" AND role = '{}'", lit(&r.to_uppercase()))
-    });
+    let mut args = vec![];
+    let role = match nonempty(&q.role) {
+        Some(r) => {
+            args.push(r.to_uppercase());
+            " AND role = ?"
+        }
+        None => "",
+    };
     Ok(Value::Array(query_json(
         conn,
         &format!(
@@ -277,7 +307,7 @@ pub fn champions_played(conn: &Connection, q: &ChampionsQuery) -> Result<Value> 
              FROM player_games WHERE {}{role} GROUP BY champion_id ORDER BY games DESC, champion_name",
             per.since("game_start")
         ),
-        &[],
+        &args,
     )?))
 }
 

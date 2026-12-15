@@ -1,5 +1,5 @@
 //! Champion metric sheets, duos, rank history and the legacy player list.
-use super::catalog::{catalog, has_table, lit, query_json};
+use super::catalog::{catalog, has_table, placeholders, query_json};
 use super::Period;
 use crate::metrics::PERCENTILE_SQL;
 use anyhow::Result;
@@ -7,18 +7,12 @@ use duckdb::Connection;
 use serde_json::{json, Value};
 
 /// A `metric IN (...)` condition for the metrics in `list`, or `false` when it is empty.
-fn metric_list_in(column: &str, list: &[String]) -> String {
+fn metric_list_in(column: &str, list: &[String], args: &mut Vec<String>) -> String {
     if list.is_empty() {
-        "false".to_string()
-    } else {
-        format!(
-            "{column} IN ({})",
-            list.iter()
-                .map(|m| format!("'{}'", lit(m)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
+        return "false".to_string();
     }
+    args.extend(list.iter().cloned());
+    format!("{column} IN ({})", placeholders(list.len()))
 }
 
 /// A champion's own averages on the role's metrics, ranked in the role's reference of the period.
@@ -29,18 +23,23 @@ pub(super) fn champion_sliced_metrics(
     champion: &str,
     per: Period,
 ) -> Result<Vec<Value>> {
-    let champion = lit(champion);
-    let role = lit(role);
+    let args = vec![
+        role.to_string(),
+        role.to_string(),
+        champion.to_string(),
+        role.to_string(),
+        role.to_string(),
+    ];
     query_json(
         conn,
         &format!(
             "WITH mv AS MATERIALIZED (
                  SELECT match_key, metric, value FROM metric_values
-                 WHERE player_id = {id} AND role = '{role}'
+                 WHERE player_id = {id} AND role = ?
              ),
              g AS (
                  SELECT match_key FROM player_games
-                 WHERE player_id = {id} AND role = '{role}' AND lower(champion_name) = lower('{champion}') AND {since}
+                 WHERE player_id = {id} AND role = ? AND lower(champion_name) = lower(?) AND {since}
              ),
              a AS (
                  SELECT mv.metric, count(*) AS games, avg(mv.value) AS avg_value, coalesce(stddev_pop(mv.value), 0) AS stddev,
@@ -48,11 +47,11 @@ pub(super) fn champion_sliced_metrics(
                  FROM mv JOIN g USING (match_key) JOIN metric_catalog c USING (metric)
                  GROUP BY mv.metric, c.direction
              )
-             SELECT a.metric, '{role}' AS role, {days} AS period_days, a.games, a.avg_value, a.stddev,
+             SELECT a.metric, ? AS role, {days} AS period_days, a.games, a.avg_value, a.stddev,
                  {PERCENTILE_SQL} AS percentile, coalesce(r.total, 0) AS reference_players
              FROM a ASOF LEFT JOIN (
                  SELECT metric, score, below, equal, total FROM metric_reference
-                 WHERE role = '{role}' AND period_days = {days}
+                 WHERE role = ? AND period_days = {days}
              ) r
                  ON a.metric = r.metric AND a.score >= r.score
              ORDER BY a.metric",
@@ -60,7 +59,7 @@ pub(super) fn champion_sliced_metrics(
             days = per.days,
             score = crate::metrics::score_sql("c.direction", "avg(mv.value)")
         ),
-        &[],
+        &args,
     )
 }
 
@@ -84,13 +83,11 @@ pub(super) fn champion_metrics(
             conn,
             &format!(
                 "SELECT champion, games, metric, percentile FROM player_champion_percentiles
-                 WHERE player_id = {id} AND role = '{}' AND period_days = {} AND games >= {}
+                 WHERE player_id = {id} AND role = ? AND period_days = {} AND games >= {}
                  ORDER BY games DESC, champion, metric",
-                lit(role),
-                per.days,
-                cat.rating_min_games
+                per.days, cat.rating_min_games
             ),
-            &[],
+            &[role.to_string()],
         )?
     } else {
         champion_metrics_ranked(conn, id, role, per)?
@@ -116,8 +113,10 @@ fn champion_metrics_ranked(
 ) -> Result<Vec<Value>> {
     let cat = catalog(conn)?;
     let min_games = cat.rating_min_games;
-    let featured = metric_list_in("metric", &cat.featured);
-    let role = role.to_string();
+    let mut args = vec![role.to_string()];
+    let featured_p = metric_list_in("p.metric", &cat.featured, &mut args);
+    args.push(role.to_string());
+    let featured = metric_list_in("metric", &cat.featured, &mut args);
     query_json(
         conn,
         &format!(
@@ -125,21 +124,20 @@ fn champion_metrics_ranked(
                  SELECT p.champion, p.games, p.metric,
                      {score} AS score
                  FROM player_champion_metric p JOIN metric_catalog c USING (metric)
-                 WHERE p.player_id = {id} AND p.role = '{role}' AND p.period_days = {days}
+                 WHERE p.player_id = {id} AND p.role = ? AND p.period_days = {days}
                    AND p.games >= {min_games} AND {featured_p}
              )
              SELECT a.champion, a.games, a.metric, {PERCENTILE_SQL} AS percentile
              FROM a ASOF LEFT JOIN (
                  SELECT metric, score, below, equal, total FROM metric_reference
-                 WHERE role = '{role}' AND period_days = {days} AND {featured}
+                 WHERE role = ? AND period_days = {days} AND {featured}
              ) r
                  ON a.metric = r.metric AND a.score >= r.score
              ORDER BY a.games DESC, a.champion, a.metric",
             days = per.days,
-            featured_p = metric_list_in("p.metric", &cat.featured),
             score = crate::metrics::score_sql("c.direction", "p.avg_value")
         ),
-        &[],
+        &args,
     )
 }
 
@@ -162,18 +160,23 @@ pub(super) fn champions_of(
     if !has_table(conn, "player_games")? {
         return Ok(json!([]));
     }
-    let role = role.map_or(String::new(), |r| format!(" AND role = '{}'", lit(r)));
+    let mut args = vec![];
+    let mut wheres = vec![format!("player_id = {id}"), per.since("game_start")];
+    if let Some(r) = role {
+        wheres.push("role = ?".into());
+        args.push(r.to_string());
+    }
     Ok(Value::Array(query_json(
         conn,
         &format!(
             "SELECT champion_id, any_value(champion_name) AS champion_name, count(*) AS games,
                  avg(win::INTEGER) AS winrate, avg(kills) AS kills, avg(deaths) AS deaths, avg(assists) AS assists,
                  (sum(kills) + sum(assists)) / greatest(sum(deaths), 1) AS kda
-             FROM player_games WHERE player_id = {id} AND {}{role}
+             FROM player_games WHERE {}
              GROUP BY champion_id ORDER BY games DESC, champion_name",
-            per.since("game_start")
+            wheres.join(" AND ")
         ),
-        &[],
+        &args,
     )?))
 }
 
