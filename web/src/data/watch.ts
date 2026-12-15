@@ -1,6 +1,7 @@
 // The watchlist: the players a scout marks, kept in this browser (localStorage), and what was seen of them, so that
 // the "Watchlist" screen tells what moved since the last visit. No account: a club shares a list as a file
-// (`exportText`, `importText`). Pure functions; the commands that read and write the storage are in `screens/msg.ts`.
+// (`exportText`, `importText`). Pure functions, and `WatchStore`, the service that keeps the list in the browser.
+import { Context, Effect, Layer } from "effect"
 import type { ApiPlayer } from "./api.ts"
 
 /** What a player looked like at one moment, over the longest period (games keep adding up there). */
@@ -92,22 +93,31 @@ const parse = (text: string): Watchlist | undefined => {
 const file = (list: Watchlist, keep: (w: Watched) => Watched) =>
   JSON.stringify({ pinkward: "watchlist", version: VERSION, players: list.map(keep) })
 
-/** The list kept in this browser (empty when there is none, or the storage is off). */
-export const readWatchlist = (): Watchlist => {
-  try {
-    return parse(localStorage.getItem(KEY) ?? "") ?? []
-  } catch {
-    return []
-  }
-}
+/** Where the list is kept. */
+export class WatchStore extends Context.Service<WatchStore, {
+  /** The list kept (empty when there is none, or the storage is off). */
+  readonly read: Effect.Effect<Watchlist>
+  readonly write: (list: Watchlist) => Effect.Effect<void>
+}>()("pinkward/WatchStore") {}
 
-export const writeWatchlist = (list: Watchlist) => {
-  try {
-    localStorage.setItem(KEY, file(list, (w) => w))
-  } catch {
-    // Storage full or off (private browsing): the list lives as long as the page.
-  }
-}
+/** The list in this browser's `localStorage`. */
+export const WatchStoreLive = Layer.succeed(WatchStore, {
+  read: Effect.sync(() => {
+    try {
+      return parse(localStorage.getItem(KEY) ?? "") ?? []
+    } catch {
+      return []
+    }
+  }),
+  write: (list) =>
+    Effect.sync(() => {
+      try {
+        localStorage.setItem(KEY, file(list, (w) => w))
+      } catch {
+        // Storage full or off (private browsing): the list lives as long as the page.
+      }
+    })
+})
 
 /** A new visit (the app opens long after the list was last looked at): the changes are measured from then. */
 export const startVisit = (list: Watchlist, now: number): Watchlist =>

@@ -58,6 +58,10 @@ const until = async (page, probe, message, timeout = 15000) => {
   throw new Error(`Timed out: ${message} (last: ${String(last)})`)
 }
 
+// The router writes the address of a table being edited at most every 200 ms (browsers limit history writes).
+const addressMatches = (page, pattern) =>
+  until(page, async () => pattern.test(hashOf(page)), `address matches ${pattern}`, 2000)
+
 const counts = async (page) => {
   const text = await active(page).locator(".app-foot").textContent({ timeout: 500 })
   const m = text?.match(/([\d,]+)\s+of\s+([\d,]+)\s+players/)
@@ -145,7 +149,7 @@ const runDesktop = async (browser) => {
       },
       "role filter reduces the list"
     )
-    assert.match(hashOf(page), /role=MID(&|$)/)
+    await addressMatches(page, /role=MID(&|$)/)
     assert.ok(await active(page).locator(".ui-chip", { hasText: "Mid" }).count() > 0, "role chip")
 
     // Rank filter (the mock snapshot is all Challenger, so Diamond empties the list).
@@ -160,7 +164,7 @@ const runDesktop = async (browser) => {
       "rank filter reduces the list"
     )
     assert.equal(rank.total, 0)
-    assert.match(hashOf(page), /tier=DIAMOND/)
+    await addressMatches(page, /tier=DIAMOND/)
     assert.ok(await active(page).locator(".ui-chip", { hasText: "Diamond" }).count() > 0, "rank chip")
     await active(page).getByRole("button", { name: "Remove filter Rank" }).click()
     await until(page, async () => (await counts(page))?.total === role.total, "rank filter removed")
@@ -181,7 +185,7 @@ const runDesktop = async (browser) => {
       },
       "LP filter reduces the list"
     )
-    assert.match(hashOf(page), /lp=4000-/)
+    await addressMatches(page, /lp=4000-/)
     assert.ok(await active(page).locator(".ui-chip", { hasText: "LP" }).count() > 0, "LP chip")
     await page.keyboard.press("Escape")
 
@@ -266,6 +270,21 @@ const runDesktop = async (browser) => {
     await page.waitForSelector(".ui-cmd", { timeout: 10000 })
     await page.keyboard.press("Escape")
     await until(page, async () => (await page.locator(".ui-cmd").count()) === 0, "palette closed with Escape")
+
+    // The browser's back goes to the previous screen, and an address naming a table restores it.
+    await active(page).locator(".ui-dt-row .ui-player-name").first().click()
+    await until(page, async () => hashOf(page).startsWith("#/player/"), "player route before back")
+    await waitPlayer(page)
+    await page.goBack()
+    await until(page, async () => !hashOf(page).startsWith("#/player/"), "back from the sheet")
+    await page.waitForSelector(".app-main > .app-body:not(.parked) .app-page.scouting", { timeout: 10000 })
+    await page.goto(`${base}#/?role=MID`, { waitUntil: "load" })
+    await waitScouting(page)
+    await until(page, async () => (await counts(page))?.total === role.total, "role filter from a link")
+
+    // A page of the registry (the showcase) is reached by its address.
+    await page.goto(`${base}#/kit`, { waitUntil: "load" })
+    await page.waitForSelector(".kit-shell .ui-dt-row", { timeout: 20000 })
 
     assert.deepEqual(errors, [], `console errors: ${errors.join(" | ")}`)
   } finally {

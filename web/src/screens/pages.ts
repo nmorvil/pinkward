@@ -1,10 +1,9 @@
 // Pages: screens that live on their own, each one a self-contained Effect UI component (its own model, messages and
-// loads), reached at `#/<path>`, listed in the sidebar and the command palette. Adding a screen to Pinkward is adding a
-// file and one entry here: see `docs/GUIDE.md`, "Change the screens", and `examples/metricsPage.ts`.
-// The scouting table, the player sheet, the comparison and the watchlist share the application's state and are
-// wired in `App.ts`.
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+// loads), reached at `#/<path>` (the `Page` route of `routes.ts`), listed in the sidebar and the command palette, and
+// loaded on first visit (`Component.lazy`). Adding a screen to Pinkward is adding a file and one entry here: see
+// `docs/GUIDE.md`, "Change the screens", and `examples/metricsPage.ts`.
+// The scouting table, the player sheet, the comparison and the watchlist are wired in `App.ts`.
+import { Component } from "@effect/ui"
 import { loadMessageAreas, t } from "../i18n/index.ts"
 import type { IconName } from "../ui/index.ts"
 
@@ -17,8 +16,8 @@ export interface Page {
   readonly section: "main" | "library"
   /** Drawn without the sidebar and the top bar (the showcase). */
   readonly bare?: boolean
-  /** Loads the page's code on first visit and returns its view. */
-  readonly load: () => Promise<<M>(h: Html.H<M>) => View.Children<M, never>[number]>
+  /** Loads the page's component (a component without props), on first visit. */
+  readonly load: () => Promise<Component.Any>
 }
 
 export const PAGES: ReadonlyArray<Page> = [
@@ -30,21 +29,20 @@ export const PAGES: ReadonlyArray<Page> = [
     bare: true,
     load: async () => {
       await loadMessageAreas()
-      const { Kit } = await import("../kit/Kit.ts")
-      return (h) => Kit(h, { key: "kit" })
+      return (await import("../kit/Kit.ts")).Kit
     }
   }
 ]
 
 export const pageAt = (path: string) => PAGES.find((p) => p.path === path)
 
-const views = new Map<string, <M>(h: Html.H<M>) => View.Children<M, never>[number]>()
+const lazies = new Map<string, Component.Lazy<{}, never>>()
 
-/** Loads a page's code once. */
-export const loadPage = async (path: string) => {
-  const page = pageAt(path)
-  if (page !== undefined && !views.has(path)) views.set(path, await page.load())
+/** The page's component, loaded on first render (its `fallback` shows meanwhile). */
+export const pageComponent = (page: Page) => {
+  let lazy = lazies.get(page.path)
+  if (lazy === undefined) {
+    lazies.set(page.path, lazy = Component.lazy(page.path, page.load) as unknown as Component.Lazy<{}, never>)
+  }
+  return lazy
 }
-
-/** The page's view once loaded, undefined before. */
-export const loadedPage = (path: string) => views.get(path)

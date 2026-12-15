@@ -427,15 +427,15 @@ export const prefetchPlayer = (puuid: string, period: string): Effect.Effect<boo
  * The kept answer at once (as a message), then the server's when it differs. A failure is a message only when
  * nothing was shown: a kept answer stays on screen. Interrupting the stream cuts the request.
  */
-export const swr = <A, M>(
+export const swr = <A, M, F = M>(
   r: Resource<A>,
   ok: (value: A) => M,
-  failed: (error: ApiError) => M
-): Stream.Stream<M, never, Api> =>
+  failed: (error: ApiError) => F
+): Stream.Stream<M | F, never, Api> =>
   Stream.suspend(() => {
     const cached = r.peek()
     const fresh = r.fetch.pipe(
-      Effect.map((v): ReadonlyArray<M> => (v === cached ? [] : [ok(v)])),
+      Effect.map((v): ReadonlyArray<M | F> => (v === cached ? [] : [ok(v)])),
       Effect.catch((e) => Effect.succeed(cached === undefined ? [failed(e)] : []))
     )
     return Stream.concat(

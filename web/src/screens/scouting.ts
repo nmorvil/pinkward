@@ -1,14 +1,29 @@
 // Scouting: "which players should I look at?" A filterable, sortable table of percentiles.
-// The server filters, sorts and paginates (`/api/players`): the table holds the pages loaded so far.
-import type { Html } from "@effect/ui/html"
-import type { ApiCategory, ApiMetric, ApiRatingInfo, ChampionNames } from "../data/api.ts"
-import { championDisplayName, PERIODS } from "../data/api.ts"
-import { type ScoutRow, shortOf } from "../data/derive.ts"
+// The server filters, sorts and paginates (`/api/players`): the table holds the pages loaded so far. Its filters are
+// its own state, written in the address (`routes.ts`) and read back from it when a link or the browser's back asks
+// for another table.
+import { Command, Component, Router, Subscription, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema, Stream } from "effect"
+import type {
+  ApiCategory,
+  ApiMetric,
+  ApiPlayer,
+  ApiRatingInfo,
+  Catalog,
+  ChampionNames,
+  PlayersQuery
+} from "../data/api.ts"
+import { championDisplayName, PERIODS, players, swr, viaApi } from "../data/api.ts"
+import { API_ROLE, type ScoutRow, scoutRow, shortOf } from "../data/derive.ts"
+import { ApiError, errorText } from "../data/errors.ts"
+import { idsOf, type Watchlist } from "../data/watch.ts"
 import { num, t } from "../i18n/index.ts"
 import {
   Button,
   type Column,
   DataTable,
+  ErrorState,
   FilterBar,
   PercentileCell,
   PlayerCell,
@@ -28,7 +43,42 @@ import {
   TierToggle,
   WatchStar
 } from "../ui/index.ts"
-import { type AppMsg, M } from "./msg.ts"
+
+import {
+  AppRoute,
+  defaultSort,
+  FRESH_TABLE,
+  namesTable,
+  ratingOf,
+  sameSearch,
+  type Search,
+  searchOf,
+  type Table,
+  tableOf
+} from "./routes.ts"
+
+const Msg = UiSchema.TaggedEnum({
+  /** The address changed (a link, the browser's back): it may name another table. */
+  Addressed: {},
+  LoadedList: { key: Schema.String, players: Schema.Any, total: Schema.Number, offset: Schema.Number },
+  FailedList: { error: ApiError },
+  Retried: {},
+  Typed: { value: Schema.String },
+  PickedCategory: { value: Schema.String },
+  PickedPeriod: { value: Schema.String },
+  PickedRating: { value: Schema.String },
+  AddedFilter: { value: Schema.String },
+  RemovedFilter: { key: Schema.String },
+  ClearedFilters: {},
+  SortedBy: { key: Schema.String, desc: Schema.Boolean },
+  LoadMore: {},
+  OpenedRow: { id: Schema.String },
+  HoveredRow: { id: Schema.String },
+  OpenedChampions: {},
+  ToggledWatch: { puuid: Schema.String, riotId: Schema.String },
+  Ignored: {}
+})
+type Msg = typeof Msg.Type
 
 /** The most metric columns of a category. The table shows the first 5 on a laptop, 6 from 1500 px, all from 1800 px. */
 const MAX_COLUMNS = 8
@@ -91,7 +141,7 @@ const baseColumns = (rating: ApiRatingInfo | undefined, champion: string): Reado
     label: t("scouting.col.championGames"),
     width: 88,
     align: "right" as const,
-    render: (_h: Html.H<AppMsg>, r: ScoutRow) => r.championGames === undefined ? "–" : num(r.championGames)
+    render: (_h: Html.H<Msg>, r: ScoutRow) => r.championGames === undefined ? "–" : num(r.championGames)
   }]),
   {
     key: "lp",
@@ -175,11 +225,10 @@ const columnsFor = (
 const nameOf = (f: string) => f.split("=")[0]!
 
 /** Sets a filter: a filter of the same name is changed in place, else the new one goes last. */
-const addFilter = (filters: ReadonlyArray<string>, value: string) =>
+export const addFilter = (filters: ReadonlyArray<string>, value: string) =>
   filters.some((f) => nameOf(f) === nameOf(value))
     ? filters.map((f) => nameOf(f) === nameOf(value) ? value : f)
     : [...filters, value]
-export { addFilter }
 
 // The rank filter (`tier=`) holds tiers and divisions of Diamond, as the API takes them ("MASTER,DIAMOND_I"); the
 // league points filter (`lp=`) holds "min-max", either side empty.
@@ -242,9 +291,9 @@ const toggled = (rungs: ReadonlySet<string>, add: boolean, items: ReadonlyArray<
 }
 
 /** The rank filter's panel: the tiers, then the divisions of Diamond. */
-const rankEditor = (h: Html.H<AppMsg>, value: string) => {
+const rankEditor = (h: Html.H<Msg>, value: string) => {
   const rungs = rungsOf(value)
-  const set = (next: ReadonlySet<string>) => M.AddedFilter({ value: tierValue(next) })
+  const set = (next: ReadonlySet<string>) => Msg.AddedFilter({ value: tierValue(next) })
   const allDiamond = DIAMONDS.every((d) => rungs.has(d))
   return [
     Stack(h, { gap: "sm" }).children(
@@ -298,10 +347,10 @@ const LP_STEP = 100
 const LP_PRESETS = [500, 1000, 1500]
 
 /** The league points filter's panel: a minimum and a maximum, typed or moved by 100, and a few floors. */
-const lpEditor = (h: Html.H<AppMsg>, value: string) => {
+const lpEditor = (h: Html.H<Msg>, value: string) => {
   const { max, min } = lpBounds(value)
-  const set = (lo: string, hi: string) => M.AddedFilter({ value: `lp=${lo}-${hi}` })
-  const bound = (label: string, v: string, start: number, onChange: (v: string) => AppMsg) =>
+  const set = (lo: string, hi: string) => Msg.AddedFilter({ value: `lp=${lo}-${hi}` })
+  const bound = (label: string, v: string, start: number, onChange: (v: string) => Msg) =>
     Stepper(h, {
       label,
       showLabel: true,
@@ -340,7 +389,7 @@ const filterItems = (): ReadonlyArray<SelectItem> => [
   ...LP_PRESETS.slice(0, 2).map((lp) => ({ value: `lp=${lp}-`, label: t("scouting.filter.lp", { lp: num(lp) }) }))
 ]
 
-const chipOf = (h: Html.H<AppMsg>, f: string, championNames: ChampionNames) => {
+const chipOf = (h: Html.H<Msg>, f: string, championNames: ChampionNames) => {
   const [k, v = ""] = f.split("=")
   return k === "role"
     ? { name: t("scouting.chip.role"), value: ROLES.find((r) => r.role === v)?.label ?? v }
@@ -357,7 +406,7 @@ const chipOf = (h: Html.H<AppMsg>, f: string, championNames: ChampionNames) => {
 
 // ---- The screen ----------------------------------------------------------------------------------
 
-export const Scouting = (h: Html.H<AppMsg>, o: {
+const ScoutingView = (h: Html.H<Msg>, o: {
   readonly rows: ReadonlyArray<ScoutRow>
   readonly total: number
   readonly catalog: ReadonlyArray<ApiMetric>
@@ -388,13 +437,13 @@ export const Scouting = (h: Html.H<AppMsg>, o: {
         label: t("scouting.search"),
         placeholder: t("scouting.search"),
         value: o.query,
-        onInput: (value) => M.Typed({ value }),
-        onClear: M.Typed({ value: "" })
+        onInput: (value) => Msg.Typed({ value }),
+        onClear: Msg.Typed({ value: "" })
       }),
       h.div.class("app-tools-side").children(
         Button(h, { size: "sm", icon: "search", label: t("scouting.champion"), pressed: champion !== "" }).on(
           "click",
-          M.OpenedPalette({ mode: "champion" })
+          Msg.OpenedChampions()
         ),
         o.ratings.length > 1 && Select(h, {
           key: "rating",
@@ -402,14 +451,14 @@ export const Scouting = (h: Html.H<AppMsg>, o: {
           size: "sm",
           value: o.rating,
           items: o.ratings.map((r) => ({ value: r.rating, label: r.label })),
-          onPick: (value) => M.PickedRating({ value })
+          onPick: (value) => Msg.PickedRating({ value })
         }),
         Segmented(h, {
           label: t("scouting.period"),
           size: "sm",
           value: o.period,
           options: PERIODS.map((p) => ({ value: p, label: t("scouting.period.n", { n: p }) })),
-          onPick: (value) => M.PickedPeriod({ value })
+          onPick: (value) => Msg.PickedPeriod({ value })
         })
       )
     ),
@@ -420,18 +469,18 @@ export const Scouting = (h: Html.H<AppMsg>, o: {
         { value: "overview", label: t("cat.overview") },
         ...o.categories.filter((c) => present.has(c.id)).map((c) => ({ value: c.id, label: c.label }))
       ],
-      onPick: (value) => M.PickedCategory({ value })
+      onPick: (value) => Msg.PickedCategory({ value })
     }),
     FilterBar(h, {
       // Keyed by the filter's name: a chip edited in its panel stays the same chip (the panel stays open).
       chips: o.filters.map((f) => ({
         key: nameOf(f),
         ...chipOf(h, f, o.championNames),
-        onRemove: M.RemovedFilter({ key: f })
+        onRemove: Msg.RemovedFilter({ key: f })
       })),
       available: filterItems(),
-      onAdd: (value) => M.AddedFilter({ value }),
-      onClear: M.ClearedFilters()
+      onAdd: (value) => Msg.AddedFilter({ value }),
+      onClear: Msg.ClearedFilters()
     }),
     DataTable(h, {
       key: `scouting-${o.category}-${o.rating}-${champion}`,
@@ -443,20 +492,355 @@ export const Scouting = (h: Html.H<AppMsg>, o: {
       openOnClick: true,
       more,
       initialSort: o.sort,
-      onSort: (key, desc) => M.SortedBy({ key, desc }),
-      onEnd: M.LoadMore(),
-      onOpen: (id) => M.OpenedRow({ id }),
-      onHover: (id) => M.HoveredRow({ id }),
+      onSort: (key, desc) => Msg.SortedBy({ key, desc }),
+      onEnd: Msg.LoadMore(),
+      onOpen: (id) => Msg.OpenedRow({ id }),
+      onHover: (id) => Msg.HoveredRow({ id }),
       onAction: (id, action) => {
         const r = action === "watch" ? o.rows.find((x) => x.id === id) : undefined
-        return r === undefined ? M.Ignored() : M.ToggledWatch({ puuid: r.id, riotId: `${r.name}#${r.tag}` })
+        return r === undefined ? Msg.Ignored() : Msg.ToggledWatch({ puuid: r.id, riotId: `${r.name}#${r.tag}` })
       },
       emptyTitle: watchOnly && o.watched === 0 ? t("watch.empty.title") : t("scouting.empty.title"),
       emptyText: watchOnly && o.watched === 0 ? t("watch.empty.text") : t("scouting.empty.text")
     }),
     h.div.class("app-foot").children(
       Text(h, { tone: "faint" }).children(t("scouting.shown", { n: num(o.rows.length), total: num(o.total) })),
-      more && Button(h, { size: "sm", label: t("scouting.more"), disabled: o.loadingMore }).on("click", M.LoadMore())
+      more && Button(h, { size: "sm", label: t("scouting.more"), disabled: o.loadingMore }).on("click", Msg.LoadMore())
     )
   ]
 }
+
+// ---- The component -------------------------------------------------------------------------------
+
+/** The rows the table asks for at a time. */
+export const PAGE_SIZE = 50
+
+/** The value of a filter, "" when off. */
+export const filterValue = (filters: ReadonlyArray<string>, name: string) =>
+  filters.find((x) => x.startsWith(`${name}=`))?.slice(name.length + 1) ?? ""
+
+/** The role filter as the API takes it. */
+export const roleFilter = (filters: ReadonlyArray<string>) => {
+  const role = filterValue(filters, "role")
+  return role === "" ? "" : (API_ROLE[role as keyof typeof API_ROLE] ?? "")
+}
+
+type ListQuery = Omit<PlayersQuery, "limit" | "offset">
+
+/** What the table asks the server, whatever the page. */
+export const listQuery = (table: Table, rating: string, period: string, watch: Watchlist): ListQuery => {
+  const [lpMin = "", lpMax = ""] = filterValue(table.filters, "lp").split("-")
+  return {
+    ...(table.filters.includes("watch=1") ? { ids: idsOf(watch) } : {}),
+    period,
+    role: roleFilter(table.filters),
+    q: table.query.trim(),
+    tracked: table.filters.includes("tracked=1"),
+    champion: filterValue(table.filters, "champion"),
+    tier: filterValue(table.filters, "tier"),
+    lp_min: lpMin,
+    lp_max: lpMax,
+    sort: table.sort === "" ? defaultSort(rating) : table.sort,
+    dir: table.dir
+  }
+}
+
+/** What a list answers for: the rows shown are stale while they have another key. */
+export const listKey = (q: ListQuery) =>
+  [q.period, q.role, q.q, q.tracked ? "1" : "", q.champion, q.tier, q.lp_min, q.lp_max, q.sort, q.dir, q.ids ?? "-"]
+    .join("|")
+
+const page = (q: ListQuery, offset: number) =>
+  players({ ...q, ...(q.ids === undefined ? {} : { ids: q.ids }), limit: PAGE_SIZE, offset })
+
+const loaded =
+  (key: string, offset: number) => (p: { readonly players: ReadonlyArray<ApiPlayer>; readonly total: number }) =>
+    Msg.LoadedList({ key, players: p.players, total: p.total, offset })
+
+/** A page after the first ones (the first is the subscription's). */
+class LoadPage extends Command.Service<LoadPage>()("pinkward/scouting/LoadPage", {
+  args: { key: Schema.String, query: Schema.Any, offset: Schema.Number },
+  success: Msg,
+  stream: true,
+  mode: "switch"
+}) {
+  static readonly layer = this.toLayer(
+    viaApi.stream(({ key, offset, query }: { key: string; query: ListQuery; offset: number }) =>
+      swr(page(query, offset), loaded(key, offset), (error) => Msg.FailedList({ error }))
+    )
+  )
+}
+
+const Events = UiSchema.TaggedEnum({
+  Opened: { id: Schema.String },
+  Hovered: { id: Schema.String },
+  OpenedChampions: {},
+  ToggledWatch: { puuid: Schema.String, riotId: Schema.String }
+})
+
+const Props = Schema.Struct({
+  /** The search of the last scouting address (`routes.ts`). */
+  search: Schema.Any,
+  period: Schema.String,
+  /** On screen: it loads and writes the address only then (else it is parked, see `App.ts`). */
+  active: Schema.Boolean,
+  catalog: Schema.Any,
+  /** Null until the API answers: the default sort waits for it. */
+  ratings: Schema.Any,
+  championNames: Schema.Any,
+  watch: Schema.Any
+})
+type Props = {
+  readonly search: Search
+  readonly period: string
+  readonly active: boolean
+  readonly catalog: Catalog | null
+  readonly ratings: ReadonlyArray<ApiRatingInfo> | null
+  readonly championNames: ChampionNames
+  readonly watch: Watchlist
+}
+
+const Model = Schema.Struct({
+  table: Schema.Any,
+  /** The pages loaded so far, the players matching in all, and the query they answer (`listKey`). */
+  list: Schema.Any,
+  total: Schema.Number,
+  listKey: Schema.String,
+  loadingMore: Schema.Boolean,
+  error: Schema.NullOr(ApiError),
+  /** Counts the retries: a retry starts the first page's load again. */
+  attempt: Schema.Number
+})
+type Model = {
+  readonly table: Table
+  readonly list: ReadonlyArray<ApiPlayer> | null
+  readonly total: number
+  readonly listKey: string
+  readonly loadingMore: boolean
+  readonly error: ApiError | null
+  readonly attempt: number
+}
+
+const queryOf = (table: Table, p: Props) => listQuery(table, ratingOf(table, p.ratings ?? []), p.period, p.watch)
+
+/** The rows on screen: the model's when they answer the filters on, else the first page in the cache, else the
+ * model's, stale (dimmed until the answer). */
+const shownList = (m: Model, p: Props) => {
+  const q = queryOf(m.table, p)
+  const key = listKey(q)
+  if (m.listKey === key) return { q, key, list: m.list, total: m.total, stale: false }
+  const hit = page(q, 0).peek()
+  return hit === undefined
+    ? { q, key, list: m.list, total: m.total, stale: m.list !== null }
+    : { q, key, list: hit.players, total: hit.total, stale: false }
+}
+
+const rowsCache = new WeakMap<object, { readonly watch: Watchlist; readonly rows: ReadonlyArray<ScoutRow> }>()
+/** The rows of a page, with their stars: built again only when the page or the watchlist changes. */
+const rowsOf = (list: ReadonlyArray<ApiPlayer>, watch: Watchlist) => {
+  const hit = rowsCache.get(list)
+  if (hit !== undefined && hit.watch === watch) return hit.rows
+  const ids = new Set(watch.map((w) => w.puuid))
+  const rows = list.map((p) => scoutRow(p, ids.has(p.puuid)))
+  rowsCache.set(list, { watch, rows })
+  return rows
+}
+
+const ScoutingBase = Html.component({
+  name: "Scouting",
+  props: Props,
+  model: Model,
+  message: Msg,
+  events: Events,
+  // The pages loaded are the cache's, not worth writing in the browser's history.
+  restore: false
+}).make({
+  init: ($) => {
+    const p = $.props as Props
+    return {
+      table: namesTable(p.search) ? tableOf(p.search) : FRESH_TABLE,
+      list: null,
+      total: 0,
+      listKey: "",
+      loadingMore: false,
+      error: null,
+      attempt: 0
+    }
+  },
+  update: ($, msg) => {
+    const p = $.props as Props
+    const m = $.model as Model
+    /** A new table: its address written, its rows asked by the subscription. */
+    const show = (table: Table) => {
+      const next = { ...m, table, loadingMore: false }
+      return p.active
+        ? $.set(next).run(
+          Router.replace(AppRoute, AppRoute.Scouting({ search: searchOf(table, p.period, p.ratings ?? []) })).pipe(
+            Command.asNoop
+          )
+        )
+        : $.set(next)
+    }
+    switch (msg._tag) {
+      case "Addressed": {
+        // A bare `#/` keeps the table on screen; an address naming another table sets it.
+        if (!namesTable(p.search) || sameSearch(p.search, searchOf(m.table, p.period, p.ratings ?? []))) return m
+        // The filters kept keep their place (the chips do not move); the new ones go last.
+        const asked = tableOf(p.search)
+        const filters = [
+          ...m.table.filters.flatMap((f) => asked.filters.find((x) => nameOf(x) === nameOf(f)) ?? []),
+          ...asked.filters.filter((x) => !m.table.filters.some((f) => nameOf(f) === nameOf(x)))
+        ]
+        return $.set({ ...m, table: { ...asked, filters }, loadingMore: false })
+      }
+      case "LoadedList": {
+        const key = listKey(queryOf(m.table, p))
+        if (msg.key !== key || (msg.offset === 0 && msg.players === m.list && key === m.listKey)) return m
+        const before = (m.listKey === key ? m.list : null) ?? []
+        // A page comes twice when the kept one is shown first: it replaces its own rows, never adds them again.
+        return $.set({
+          ...m,
+          list: msg.offset === 0 ? msg.players : [...before.slice(0, msg.offset), ...msg.players],
+          listKey: key,
+          total: msg.total,
+          loadingMore: false,
+          error: null
+        })
+      }
+      case "FailedList":
+        return $.set({ ...m, error: msg.error, loadingMore: false })
+      case "Retried":
+        return $.set({ ...m, error: null, attempt: m.attempt + 1 })
+      case "Typed":
+        return show({ ...m.table, query: msg.value })
+      case "PickedCategory":
+        // The sort goes back to the default: the sorted metric may not be a column of the new category.
+        return show({ ...m.table, category: msg.value, sort: "", dir: "desc" })
+      case "PickedRating":
+        return show({ ...m.table, rating: msg.value, sort: `rating:${msg.value}`, dir: "desc" })
+      case "PickedPeriod":
+        // The period is the application's (the sheets use it too): the address carries it to `App`.
+        return p.active
+          ? $.run(
+            Router.replace(AppRoute, AppRoute.Scouting({ search: searchOf(m.table, msg.value, p.ratings ?? []) }))
+              .pipe(Command.asNoop)
+          )
+          : m
+      case "AddedFilter": {
+        const name = msg.value.slice(0, msg.value.indexOf("="))
+        const empty = msg.value.endsWith("=") || msg.value === "lp=-"
+        return show({
+          ...m.table,
+          filters: empty
+            ? m.table.filters.filter((x) => !x.startsWith(`${name}=`))
+            : addFilter(m.table.filters, msg.value)
+        })
+      }
+      case "RemovedFilter":
+        return show({ ...m.table, filters: m.table.filters.filter((x) => x !== msg.key) })
+      case "ClearedFilters":
+        return show({ ...m.table, filters: [] })
+      case "SortedBy":
+        return show({ ...m.table, sort: msg.key, dir: msg.desc ? "desc" : "asc" })
+      case "LoadMore": {
+        const s = shownList(m, p)
+        const have = s.list?.length ?? 0
+        // Not while the rows shown answer older filters: the next page would follow rows of another list.
+        if (m.loadingMore || s.list === null || s.stale || have >= s.total) return m
+        return $.set({ ...m, loadingMore: true }).run(LoadPage.make({ key: s.key, query: s.q, offset: have }))
+      }
+      case "OpenedRow":
+        return $.emit(Events.Opened({ id: msg.id }))
+      case "HoveredRow":
+        return $.emit(Events.Hovered({ id: msg.id }))
+      case "OpenedChampions":
+        return $.emit(Events.OpenedChampions())
+      case "ToggledWatch":
+        return $.emit(Events.ToggledWatch({ puuid: msg.puuid, riotId: msg.riotId }))
+      case "Ignored":
+        return m
+    }
+  },
+  subscriptions: ({ model, props }) => {
+    const p = props as Props
+    const m = model as Model
+    const q = queryOf(m.table, p)
+    const key = listKey(q)
+    // The first page follows the filters on screen. Its default sort needs the ratings, unless the address named one.
+    const ready = p.active && (p.ratings !== null || m.table.sort !== "")
+    return [
+      Subscription.make("address", searchKey(p.search), () => Stream.make(Msg.Addressed())),
+      ...(ready
+        ? [
+          Subscription.make(
+            "list",
+            [key, m.attempt],
+            () => swr(page(q, 0), loaded(key, 0), (error) => Msg.FailedList({ error }))
+          )
+        ]
+        : [])
+    ]
+  },
+  view: (h, model) => {
+    const p = h.props as Props
+    const m = model as Model
+    if (m.error !== null) {
+      return h.div.class("app-page error").children(
+        ErrorState(h, { message: errorText(m.error), onRetry: Msg.Retried() })
+      )
+    }
+    const s = shownList(m, p)
+    return h.lazy(
+      view,
+      s.stale,
+      s.list,
+      s.total,
+      p.catalog,
+      p.ratings,
+      ratingOf(m.table, p.ratings ?? []),
+      p.championNames,
+      m.table,
+      p.period,
+      m.loadingMore,
+      p.watch
+    )
+  }
+})
+
+const searchKey = (search: Search) => JSON.stringify(search)
+
+// The table as `h.lazy` builds it: from its inputs only, so that a parked table whose inputs did not change is neither
+// built nor patched.
+const view = (
+  h: Html.H<Msg>,
+  stale: boolean,
+  list: ReadonlyArray<ApiPlayer> | null,
+  total: number,
+  catalog: Catalog | null,
+  ratings: ReadonlyArray<ApiRatingInfo> | null,
+  rating: string,
+  championNames: ChampionNames,
+  table: Table,
+  period: string,
+  loadingMore: boolean,
+  watch: Watchlist
+) =>
+  h.div.class(`app-page scouting fill${stale ? " stale" : ""}`).children(ScoutingView(h, {
+    rows: list === null ? [] : rowsOf(list, watch),
+    total,
+    catalog: catalog?.metrics ?? [],
+    categories: catalog?.categories ?? [],
+    ratings: ratings ?? [],
+    rating,
+    championNames,
+    category: table.category,
+    filters: table.filters,
+    query: table.query,
+    period,
+    sort: { key: table.sort === "" ? defaultSort(rating) : table.sort, desc: table.dir === "desc" },
+    loading: list === null || catalog === null,
+    loadingMore,
+    watched: watch.length
+  }))
+
+export const ScoutingPage = ScoutingBase.pipe(Component.provide(LoadPage.layer))

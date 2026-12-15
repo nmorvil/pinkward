@@ -1,10 +1,13 @@
 // Watchlist: "what moved for the players I follow since I last looked?" The players marked with the star, kept in
 // this browser (`../data/watch.ts`), with their changes since the previous visit: games played, LP, rating, and the
 // percentiles that moved the most. Over the longest period, where games add up.
-import type { Html } from "@effect/ui/html"
-import type { ApiMetric, ApiPlayer } from "../data/api.ts"
+import { Subscription, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import { type ApiMetric, type ApiPlayer, type Catalog, PERIODS, players, type PlayersQuery, swr } from "../data/api.ts"
 import { shortOf, splitId, toDivision, toRole, toTier } from "../data/derive.ts"
-import { type Changes, changesOf, ladderLp, seenSince, type Watchlist } from "../data/watch.ts"
+import { ApiError, errorText } from "../data/errors.ts"
+import { type Changes, changesOf, idsOf, ladderLp, seenSince, type Watchlist } from "../data/watch.ts"
 import { date, num, t } from "../i18n/index.ts"
 import {
   Badge,
@@ -12,6 +15,7 @@ import {
   type Column,
   DataTable,
   Delta,
+  ErrorState,
   FileButton,
   PercentileCell,
   PlayerCell,
@@ -22,8 +26,21 @@ import {
   Text,
   type Tier
 } from "../ui/index.ts"
-import { type AppMsg, M } from "./msg.ts"
 import { watchStar } from "./scouting.ts"
+
+const Msg = UiSchema.TaggedEnum({
+  Loaded: { key: Schema.String, players: Schema.Any },
+  Failed: { error: ApiError },
+  Retried: {},
+  MarkedSeen: {},
+  ExportedWatch: {},
+  PickedImport: { file: Schema.Any },
+  OpenedRow: { id: Schema.String },
+  HoveredRow: { id: Schema.String },
+  ToggledWatch: { puuid: Schema.String, riotId: Schema.String },
+  Ignored: {}
+})
+type Msg = typeof Msg.Type
 
 interface WatchRow {
   readonly id: string
@@ -38,7 +55,7 @@ interface WatchRow {
   readonly c: Changes | undefined
 }
 
-const rank = (h: Html.H<AppMsg>, r: WatchRow) =>
+const rank = (h: Html.H<Msg>, r: WatchRow) =>
   r.p === undefined
     ? "–"
     : RankLabel(h, {
@@ -48,7 +65,7 @@ const rank = (h: Html.H<AppMsg>, r: WatchRow) =>
     })
 
 /** The LP and the games since the last visit, in a few characters (under the name on a phone, too). */
-const sinceLine = (h: Html.H<AppMsg>, c: Changes | undefined) =>
+const sinceLine = (h: Html.H<Msg>, c: Changes | undefined) =>
   c === undefined || c.fresh
     ? false
     : [
@@ -56,7 +73,7 @@ const sinceLine = (h: Html.H<AppMsg>, c: Changes | undefined) =>
       c.lp !== null && c.lp !== 0 && Delta(h, c.lp, { unit: " LP" })
     ]
 
-const moves = (h: Html.H<AppMsg>, r: WatchRow, label: (metric: string) => string) => {
+const moves = (h: Html.H<Msg>, r: WatchRow, label: (metric: string) => string) => {
   if (r.p === undefined) return Text(h, { tone: "faint" }).children(t("watch.noGames"))
   const c = r.c!
   if (c.fresh) return Badge(h, t("watch.new"), { outline: true })
@@ -184,7 +201,7 @@ const rowsOf = (list: Watchlist, players: ReadonlyArray<ApiPlayer>, rating: stri
   })
 }
 
-export const WatchScreen = (h: Html.H<AppMsg>, o: {
+const WatchScreen = (h: Html.H<Msg>, o: {
   readonly list: Watchlist
   /** The watched players the API has games of; null until the first answer. */
   readonly players: ReadonlyArray<ApiPlayer> | null
@@ -210,16 +227,16 @@ export const WatchScreen = (h: Html.H<AppMsg>, o: {
         )
       ),
       h.div.class("app-head-actions").children(
-        Button(h, { icon: "check", label: t("watch.seen"), disabled: !unseen }).on("click", M.MarkedSeen()),
+        Button(h, { icon: "check", label: t("watch.seen"), disabled: !unseen }).on("click", Msg.MarkedSeen()),
         Button(h, { icon: "download", label: t("watch.export"), disabled: o.list.length === 0 }).on(
           "click",
-          M.ExportedWatch()
+          Msg.ExportedWatch()
         ),
         FileButton(h, {
           icon: "upload",
           label: t("watch.import"),
           accept: "application/json,.json",
-          onFile: (file) => M.PickedImport({ file })
+          onFile: (file) => Msg.PickedImport({ file })
         })
       )
     ),
@@ -231,14 +248,146 @@ export const WatchScreen = (h: Html.H<AppMsg>, o: {
       loading: o.players === null && o.list.length > 0,
       openOnClick: true,
       initialSort: { key: "games", desc: true },
-      onOpen: (id) => M.OpenedRow({ id }),
-      onHover: (id) => M.HoveredRow({ id }),
+      onOpen: (id) => Msg.OpenedRow({ id }),
+      onHover: (id) => Msg.HoveredRow({ id }),
       onAction: (id, action) => {
         const r = action === "watch" ? byId.get(id) : undefined
-        return r === undefined ? M.Ignored() : M.ToggledWatch({ puuid: r.id, riotId: `${r.name}#${r.tag}` })
+        return r === undefined ? Msg.Ignored() : Msg.ToggledWatch({ puuid: r.id, riotId: `${r.name}#${r.tag}` })
       },
       emptyTitle: t("watch.empty.title"),
       emptyText: t("watch.empty.text")
     })
   ]
 }
+
+// ---- The component -------------------------------------------------------------------------------
+
+/** The most players the screen asks for at once (the API's page limit). */
+const WATCH_MAX = 500
+/** The period the changes are measured over: the longest, where games add up. */
+const LONGEST = PERIODS[PERIODS.length - 1]!
+
+/** The watched players, over the longest period. */
+export const watchQuery = (ids: string): PlayersQuery => ({
+  period: LONGEST,
+  role: "",
+  q: "",
+  tracked: false,
+  champion: "",
+  tier: "",
+  lp_min: "",
+  lp_max: "",
+  sort: "lp",
+  dir: "desc",
+  limit: WATCH_MAX,
+  offset: 0,
+  ids
+})
+
+const Events = UiSchema.TaggedEnum({
+  Opened: { id: Schema.String },
+  Hovered: { id: Schema.String },
+  ToggledWatch: { puuid: Schema.String, riotId: Schema.String },
+  MarkedSeen: {},
+  Exported: {},
+  PickedImport: { file: Schema.Any },
+  /** The rows on screen: what the next visit measures from. */
+  Observed: { players: Schema.Any }
+})
+
+const Props = Schema.Struct({
+  list: Schema.Any,
+  catalog: Schema.Any,
+  rating: Schema.String,
+  /** On screen: it loads only then. */
+  active: Schema.Boolean
+})
+type Props = {
+  readonly list: Watchlist
+  readonly catalog: Catalog | null
+  readonly rating: string
+  readonly active: boolean
+}
+
+const Model = Schema.Struct({
+  /** The rows of the watched players the API has games of, and the list they answer (`idsOf`). */
+  players: Schema.Any,
+  key: Schema.String,
+  error: Schema.NullOr(ApiError),
+  attempt: Schema.Number
+})
+
+const watchView = (
+  h: Html.H<Msg>,
+  list: Watchlist,
+  rows: ReadonlyArray<ApiPlayer> | null,
+  catalog: Catalog | null,
+  rating: string
+) =>
+  h.div.class("app-page watch fill").children(
+    WatchScreen(h, { list, players: rows, catalog: catalog?.metrics ?? [], rating })
+  )
+
+export const WatchPage = Html.component({
+  name: "Watchlist",
+  props: Props,
+  model: Model,
+  message: Msg,
+  events: Events,
+  restore: false
+}).make({
+  init: () => ({ players: null, key: "", error: null, attempt: 0 }),
+  update: ($, msg) => {
+    const m = $.model
+    switch (msg._tag) {
+      case "Loaded":
+        if (msg.key !== idsOf(($.props as Props).list) || msg.players === m.players) return m
+        return $.set({ ...m, players: msg.players, key: msg.key, error: null })
+          .emit(Events.Observed({ players: msg.players }))
+      case "Failed":
+        return $.set({ ...m, error: msg.error })
+      case "Retried":
+        return $.set({ ...m, error: null, attempt: m.attempt + 1 })
+      case "MarkedSeen":
+        return $.emit(Events.MarkedSeen())
+      case "ExportedWatch":
+        return $.emit(Events.Exported())
+      case "PickedImport":
+        return $.emit(Events.PickedImport({ file: msg.file }))
+      case "OpenedRow":
+        return $.emit(Events.Opened({ id: msg.id }))
+      case "HoveredRow":
+        return $.emit(Events.Hovered({ id: msg.id }))
+      case "ToggledWatch":
+        return $.emit(Events.ToggledWatch({ puuid: msg.puuid, riotId: msg.riotId }))
+      case "Ignored":
+        return m
+    }
+  },
+  subscriptions: ({ model, props }) => {
+    const p = props as Props
+    const ids = idsOf(p.list)
+    // Nothing to ask for an empty list. A player added comes with no row: the list's key changes, it is asked again.
+    return !p.active || p.list.length === 0 ? [] : [
+      Subscription.make("rows", [ids, model.attempt], () =>
+        swr(
+          players(watchQuery(ids)),
+          (page) => Msg.Loaded({ key: ids, players: page.players }),
+          (error) => Msg.Failed({ error })
+        ))
+    ]
+  },
+  view: (h, m) => {
+    const p = h.props as Props
+    if (m.error !== null) {
+      return h.div.class("app-page error").children(
+        ErrorState(h, { message: errorText(m.error), onRetry: Msg.Retried() })
+      )
+    }
+    // The rows of the list on screen; a player removed just goes (the rows are filtered by the list).
+    const rows = (m.players ?? players(watchQuery(idsOf(p.list))).peek()?.players ?? null) as
+      | ReadonlyArray<ApiPlayer>
+      | null
+    return h.lazy(watchView, p.list, rows, p.catalog, p.rating)
+  }
+})
