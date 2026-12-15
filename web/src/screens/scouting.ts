@@ -54,6 +54,7 @@ import {
   type Search,
   searchOf,
   type Table,
+  tableAddress,
   tableOf
 } from "./routes.ts"
 
@@ -675,7 +676,7 @@ const ScoutingBase = Html.component({
       const next = { ...m, table, loadingMore: false }
       return p.active
         ? $.set(next).run(
-          Router.replace(AppRoute, AppRoute.Scouting({ search: searchOf(table, p.period, p.ratings ?? []) })).pipe(
+          Router.replace(AppRoute, tableAddress(table, p.period, p.ratings ?? [])).pipe(
             Command.asNoop
           )
         )
@@ -722,7 +723,7 @@ const ScoutingBase = Html.component({
         // The period is the application's (the sheets use it too): the address carries it to `App`.
         return p.active
           ? $.run(
-            Router.replace(AppRoute, AppRoute.Scouting({ search: searchOf(m.table, msg.value, p.ratings ?? []) }))
+            Router.replace(AppRoute, tableAddress(m.table, msg.value, p.ratings ?? []))
               .pipe(Command.asNoop)
           )
           : m

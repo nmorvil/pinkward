@@ -282,6 +282,22 @@ const runDesktop = async (browser) => {
     await waitScouting(page)
     await until(page, async () => (await counts(page))?.total === role.total, "role filter from a link")
 
+    // Back to the default period on the table: the list follows, and the address names the period (a bare `#/` is a
+    // link back to the table as it was left).
+    await page.goto(`${base}#/?period=30`, { waitUntil: "load" })
+    await waitScouting(page)
+    const month = await until(page, () => counts(page), "counts over 30 days")
+    await active(page).getByRole("radio", { name: "7 d", exact: true }).click()
+    await until(page, async () => hashOf(page).includes("period=7"), "7 days in the address")
+    await active(page).getByRole("radio", { name: "30 d", exact: true }).click()
+    await until(
+      page,
+      async () =>
+        hashOf(page).includes("period=30") && (await counts(page))?.total === month.total &&
+        (await active(page).getByRole("radio", { name: "30 d", exact: true }).getAttribute("aria-checked")) === "true",
+      "back to 30 days"
+    )
+
     // The showcase is left out of a production build (`npm run dev` serves it): its address is the scouting table.
     await page.goto(`${base}#/kit`, { waitUntil: "load" })
     await waitScouting(page)

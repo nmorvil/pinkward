@@ -13,6 +13,7 @@ import {
   sameSearch,
   type Search,
   searchOf,
+  tableAddress,
   tableOf
 } from "./routes.ts"
 
@@ -101,5 +102,13 @@ describe("routes", () => {
     expect(ratingOf({ ...FRESH_TABLE, rating: "laning" }, RATINGS)).toBe("laning")
     expect(ratingOf({ ...FRESH_TABLE, rating: "gone" }, RATINGS)).toBe("overall")
     expect(ratingOf(FRESH_TABLE, [])).toBe("")
+  })
+})
+
+describe("the table's own address", () => {
+  it("is never a bare #/, which the shell reads as a link back to the table as it was left", () => {
+    expect(href(tableAddress(FRESH_TABLE, "30", []))).toBe("#/?period=30")
+    expect(href(tableAddress(FRESH_TABLE, "7", []))).toBe("#/?period=7")
+    expect(href(tableAddress({ ...FRESH_TABLE, query: "faker" }, "30", []))).toBe("#/?q=faker")
   })
 })

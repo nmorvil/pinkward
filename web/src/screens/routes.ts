@@ -115,6 +115,15 @@ export const searchOf = (table: Table, period: string, ratings: ReadonlyArray<Ap
   }
 }
 
+/**
+ * The address the table writes for itself. Never a bare `#/`: the shell reads that as a link back to the table as it
+ * was left (`App.ts`), so a table back to every default names its period.
+ */
+export const tableAddress = (table: Table, period: string, ratings: ReadonlyArray<ApiRatingInfo>) => {
+  const search = searchOf(table, period, ratings)
+  return AppRoute.Scouting({ search: namesTable(search) ? search : { ...search, period } })
+}
+
 /** Two searches are the same address. */
 export const sameSearch = (a: Search, b: Search) =>
   (Object.keys(ScoutingSearch) as ReadonlyArray<keyof Search>).every((k) => (a[k] ?? "") === (b[k] ?? ""))
