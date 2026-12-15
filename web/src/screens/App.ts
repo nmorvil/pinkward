@@ -5,10 +5,10 @@ import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Layer, Schema } from "effect"
 import {
   type ApiChampionRef,
-  type ApiMetric,
   type ApiPlayer,
   type ApiPlayerDetail,
   type ApiRatingInfo,
+  type Catalog,
   type ChampionNames,
   EMPTY_CHAMPION_NAMES,
   PERIODS,
@@ -19,6 +19,7 @@ import {
   players
 } from "../data/api.ts"
 import { API_ROLE, defaultRating, type ScoutRow, scoutRow, splitId, toRole } from "../data/derive.ts"
+import { ApiError, errorText } from "../data/errors.ts"
 import {
   exportText,
   idsOf,
@@ -80,11 +81,13 @@ import { addFilter, Scouting } from "./scouting.ts"
 import "./App.css"
 import "../ui/CommandPalette.css"
 
+const EMPTY_CATALOG: Catalog = { metrics: [], categories: [] }
+
 const Model = Schema.Struct({
   hash: Schema.String,
   /** The last sheet or comparison shown: it stays drawn, hidden, while the table shows (see the view). */
   lastHash: Schema.String,
-  error: Schema.String,
+  error: Schema.NullOr(ApiError),
   catalog: Schema.Any,
   /** The most played players: the palette's list and the duo links (not the scouting table). */
   directory: Schema.Any,
@@ -282,7 +285,7 @@ const toast = (text: string, tone: "ok" | "error") => {
  */
 const relisted = (m: Model): Model => {
   const q = listQuery(m)
-  const page = players({ ...q, limit: PAGE_SIZE, offset: 0 }).cached()
+  const page = players({ ...q, limit: PAGE_SIZE, offset: 0 }).peek()
   return {
     ...m,
     seq: m.seq + 1,
@@ -330,12 +333,12 @@ const withSheets = (m: Model): Model => {
   const hash = sheetHash(m)
   let details = m.details
   for (const w of wanted(m, hash)) {
-    const hit = details[w.key] === undefined ? player(w.puuid, w.query).cached() : undefined
+    const hit = details[w.key] === undefined ? player(w.puuid, w.query).peek() : undefined
     if (hit !== undefined) details = { ...details, [w.key]: hit }
   }
   const c = contextKey(m, hash)
   const ctx = c !== undefined && m.contexts[c.key] === undefined
-    ? playerContext(c.puuid, m.period).cached()
+    ? playerContext(c.puuid, m.period).peek()
     : undefined
   const next: Model = {
     ...m,
@@ -481,7 +484,7 @@ const scoutingScreen = (
   h: Html.H<AppMsg>,
   list: ReadonlyArray<ApiPlayer> | null,
   total: number,
-  catalog: ReadonlyArray<ApiMetric> | null,
+  catalog: Catalog | null,
   ratings: ReadonlyArray<ApiRatingInfo>,
   rating: string,
   championNames: ChampionNames,
@@ -497,7 +500,8 @@ const scoutingScreen = (
   h.div.class("app-page scouting fill").children(Scouting(h, {
     rows: list === null ? [] : rowsOf(list, watch),
     total,
-    catalog: catalog ?? [],
+    catalog: catalog?.metrics ?? [],
+    categories: catalog?.categories ?? [],
     ratings,
     rating,
     championNames,
@@ -518,7 +522,7 @@ const playerScreen = (
   detail: ApiPlayerDetail,
   pending: boolean,
   context: PlayerContext | undefined,
-  catalog: ReadonlyArray<ApiMetric>,
+  catalog: Catalog,
   ratings: ReadonlyArray<ApiRatingInfo>,
   period: string,
   role: string,
@@ -534,7 +538,8 @@ const playerScreen = (
     detail,
     pending,
     context,
-    catalog,
+    catalog: catalog.metrics,
+    categories: catalog.categories,
     ratings,
     period,
     role,
@@ -553,20 +558,31 @@ const compareScreen = (
   render: typeof import("./compare.ts").CompareScreen,
   a: ApiPlayerDetail | undefined,
   b: ApiPlayerDetail | undefined,
-  catalog: ReadonlyArray<ApiMetric>,
+  catalog: Catalog,
   ratings: ReadonlyArray<ApiRatingInfo>,
   showAll: boolean,
   championNames: ChampionNames
-) => h.div.class("app-page compare").children(render(h, { a, b, catalog, ratings, showAll, championNames }) as never)
+) =>
+  h.div.class("app-page compare").children(
+    render(h, {
+      a,
+      b,
+      catalog: catalog.metrics,
+      categories: catalog.categories,
+      ratings,
+      showAll,
+      championNames
+    }) as never
+  )
 
 const watchScreen = (
   h: Html.H<AppMsg>,
   list: Watchlist,
   render: typeof import("./watch.ts").WatchScreen,
   rows: ReadonlyArray<ApiPlayer> | null,
-  catalog: ReadonlyArray<ApiMetric>,
+  catalog: Catalog,
   rating: string
-) => h.div.class("app-page watch fill").children(render(h, { list, players: rows, catalog, rating }))
+) => h.div.class("app-page watch fill").children(render(h, { list, players: rows, catalog: catalog.metrics, rating }))
 
 /** The sidebar entries of the pages of a section. */
 const pageItems = (section: "main" | "library", route: ReturnType<typeof parseRoute>): ReadonlyArray<SidebarItem> =>
@@ -587,7 +603,7 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
     const base: Model = {
       hash,
       lastHash: screenOf(hash),
-      error: "",
+      error: null,
       catalog: null,
       directory: null,
       list: null,
@@ -649,7 +665,7 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
         menu: false,
         palette: "",
         exporting: false,
-        error: "",
+        error: null,
         ...(sheet === ""
           ? {}
           : { lastHash: sheet, poolAll: false, moreGames: false, role: "", champion: "", showAll: false, shown: {} })
@@ -676,7 +692,7 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
         ...watchCommands(next)
       )
     },
-    LoadedCatalog: ($, { metrics }) => $.evolve({ catalog: metrics }),
+    LoadedCatalog: ($, { catalog }) => $.evolve({ catalog }),
     LoadedDirectory: ($, { players }) => $.evolve({ directory: players }),
     LoadedList: ($, { key, offset, players, seq, total }) => {
       if (seq !== $.model.seq || (offset === 0 && players === $.model.list && key === $.model.listKey)) return $.model
@@ -692,7 +708,7 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
     LoadedDetail: ($, { detail, key }) =>
       $.model.details[key] === detail
         ? $.model
-        : $.set(withSheets({ ...$.model, details: { ...$.model.details, [key]: detail }, error: "" })),
+        : $.set(withSheets({ ...$.model, details: { ...$.model.details, [key]: detail }, error: null })),
     LoadedRatings: ($, { ratings }) => {
       // The ratings are known: the table starts on the default one (the list waited for this answer).
       // A rating named by the address stays, when it exists.
@@ -727,11 +743,11 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
       $.model.screens[screen] === true
         ? $.model
         : $.evolve({ screens: (s) => ({ ...s, [screen]: true }) }),
-    FailedLoad: ($, { reason }) => $.evolve({ error: reason, loadingMore: false }),
+    FailedLoad: ($, { error }) => $.evolve({ error, loadingMore: false }),
     Retried: ($) => {
       const route = parseRoute($.model.hash)
-      const next: Model = { ...$.model, error: "" }
-      return $.evolve({ error: "" }).run(
+      const next: Model = { ...$.model, error: null }
+      return $.evolve({ error: null }).run(
         ...(route.name === "scouting" ? [listCommand(next, next.seq, 0)] : []),
         LoadCatalog.make({}),
         LoadDirectory.make({ period: next.period }),
@@ -820,7 +836,7 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
       const hash = playerHash(puuid)
       if (
         parseRoute(m.hash).name !== "scouting" || period !== m.period || m.lastHash === hash || m.palette !== "" ||
-        m.menu || m.error !== ""
+        m.menu || m.error !== null
       ) return m
       const next = withSheets({
         ...m,
@@ -947,7 +963,7 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
         h.footer.class("app-legal").children(t("legal.riot"))
       )
     }
-    const catalog = (model.catalog ?? []) as ReadonlyArray<ApiMetric>
+    const catalog = (model.catalog ?? EMPTY_CATALOG) as Catalog
     const directory = (model.directory ?? []) as ReadonlyArray<ApiPlayer>
     const list = model.list as ReadonlyArray<ApiPlayer> | null
     const shownDetail = (id: string) => {
@@ -993,7 +1009,7 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
       : [{ label: t("app.scouting"), href: "#/" }, {
         label: t("compare.title", { a: nameOf(route.a), b: nameOf(route.b) })
       }]
-    const failed = model.error !== ""
+    const failed = model.error !== null
     // The rows shown answer older filters: they stay, dimmed past a delay, until the new ones arrive.
     const stale = route.name === "scouting" && list !== null && model.listKey !== listKey(listQuery(model))
     const onTable = route.name === "scouting" && !failed
@@ -1003,7 +1019,9 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
     const other = failed ? "error" : route.name === "scouting" ? model.lastHash : model.hash
     const otherRoute = parseRoute(other)
     const body = failed
-      ? h.div.class("app-page error").children(ErrorState(h, { message: model.error, onRetry: M.Retried() }))
+      ? h.div.class("app-page error").children(
+        ErrorState(h, { message: errorText(model.error!), onRetry: M.Retried() })
+      )
       : otherRoute.name === "player"
       ? (() => {
         const detail = shownDetail(otherRoute.id)
@@ -1081,7 +1099,7 @@ const AppBase = Html.component({ name: "App", model: Model, message: Msg }).make
                 scoutingScreen,
                 list,
                 model.total,
-                model.catalog as ReadonlyArray<ApiMetric> | null,
+                model.catalog as Catalog | null,
                 model.ratings as ReadonlyArray<ApiRatingInfo>,
                 model.rating,
                 model.championNames as ChampionNames,

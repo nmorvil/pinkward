@@ -3,9 +3,15 @@
 // reading, the champions, every metric, then the form (last games, duos, LP). Each row has blocks of the same height.
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import type { ApiMetric, ApiPlayerDetail, ApiRatingInfo, ChampionNames, PlayerContext } from "../data/api.ts"
+import type {
+  ApiCategory,
+  ApiMetric,
+  ApiPlayerDetail,
+  ApiRatingInfo,
+  ChampionNames,
+  PlayerContext
+} from "../data/api.ts"
 import { championDisplayName, PERIODS } from "../data/api.ts"
-import { categoryIds, categoryLabel } from "../data/categories.ts"
 import {
   defaultRating,
   entriesOf,
@@ -213,9 +219,10 @@ const briefBar = (h: Html.H<AppMsg>, x: ReturnType<typeof ranked>[number]) =>
 const Pizza = (h: Html.H<AppMsg>, o: {
   readonly name: string
   readonly entries: ReturnType<typeof entriesOf>
+  readonly categories: ReadonlyArray<ApiCategory>
   readonly key: string
 }) => {
-  const series = overviewSeries(o.name, o.entries)
+  const series = overviewSeries(o.name, o.entries, o.categories)
   return Panel(h, {
     title: t("player.keyMetrics"),
     children: [
@@ -256,9 +263,9 @@ const InBrief = (h: Html.H<AppMsg>, entries: ReturnType<typeof entriesOf>) => {
 // ---- The champions -------------------------------------------------------------------------------
 
 /** The flagship metrics shown for every champion: one per category, the first of the catalog. */
-const poolMetrics = (catalog: ReadonlyArray<ApiMetric>) =>
-  categoryIds().flatMap((c) =>
-    catalog.filter((m) => m.featured && m.category === c && m.direction !== "none").slice(0, 1)
+const poolMetrics = (catalog: ReadonlyArray<ApiMetric>, categories: ReadonlyArray<ApiCategory>) =>
+  categories.flatMap((c) =>
+    catalog.filter((m) => m.featured && m.category === c.id && m.direction !== "none").slice(0, 1)
   )
     .slice(0, POOL_METRICS)
 
@@ -266,12 +273,13 @@ const Champions = (h: Html.H<AppMsg>, o: {
   readonly d: ApiPlayerDetail
   readonly context: PlayerContext | undefined
   readonly catalog: ReadonlyArray<ApiMetric>
+  readonly categories: ReadonlyArray<ApiCategory>
   readonly champion: string
   readonly all: boolean
   readonly ratings: ReadonlyArray<ApiRatingInfo>
   readonly championNames: ChampionNames
 }) => {
-  const metrics = poolMetrics(o.catalog)
+  const metrics = poolMetrics(o.catalog, o.categories)
   const winrates = new Map((o.context?.champions ?? []).map((c) => [c.champion_id, c.winrate]))
   const name = defaultRating(o.ratings)
   const rated = new Map(
@@ -339,17 +347,21 @@ const Champions = (h: Html.H<AppMsg>, o: {
 
 // ---- All the metrics -----------------------------------------------------------------------------
 
-const AllMetrics = (h: Html.H<AppMsg>, entries: ReturnType<typeof entriesOf>) =>
+const AllMetrics = (
+  h: Html.H<AppMsg>,
+  entries: ReturnType<typeof entriesOf>,
+  categories: ReadonlyArray<ApiCategory>
+) =>
   Panel(h, {
     title: t("player.allMetrics"),
     children: [MetricGrid(h, {
       label: t("player.allMetrics"),
       columns: { value: t("player.col.value"), pct: t("player.col.percentile"), games: t("player.col.games") },
-      groups: categoryIds().flatMap((c) => {
-        const es = entries.filter((e) => e.m.category === c)
+      groups: categories.flatMap((c) => {
+        const es = entries.filter((e) => e.m.category === c.id)
         return es.length === 0 ? [] : [{
-          key: c,
-          label: categoryLabel(c),
+          key: c.id,
+          label: c.label,
           rows: es.map((e) => ({
             key: e.m.metric,
             label: shortOf(e.m),
@@ -506,6 +518,8 @@ export interface PlayerProps {
   readonly pending: boolean
   readonly context: PlayerContext | undefined
   readonly catalog: ReadonlyArray<ApiMetric>
+  /** The metric categories, in display order. */
+  readonly categories: ReadonlyArray<ApiCategory>
   readonly ratings: ReadonlyArray<ApiRatingInfo>
   readonly period: string
   readonly role: string
@@ -561,7 +575,12 @@ export const PLAYER_BLOCKS: ReadonlyArray<
     key: "profile",
     view: ({ d, entries, full, h, o, role }) =>
       Split(h, { weight: "even" }).children(
-        Pizza(h, { name: full, entries, key: `${d.puuid}-${role}-${o.champion}-${o.period}` }),
+        Pizza(h, {
+          name: full,
+          entries,
+          categories: o.categories,
+          key: `${d.puuid}-${role}-${o.champion}-${o.period}`
+        }),
         InBrief(h, entries)
       )
   },
@@ -572,13 +591,14 @@ export const PLAYER_BLOCKS: ReadonlyArray<
         d,
         context: o.context,
         catalog: o.catalog,
+        categories: o.categories,
         champion: o.champion,
         all: o.poolAll,
         ratings: o.ratings,
         championNames: o.championNames
       })
   },
-  { key: "metrics", view: ({ entries, h }) => AllMetrics(h, entries) },
+  { key: "metrics", view: ({ entries, h, o }) => AllMetrics(h, entries, o.categories) },
   {
     key: "form",
     view: ({ d, h, o }) =>
@@ -637,7 +657,7 @@ export const PlayerScreen = (h: Html.H<AppMsg>, o: PlayerProps) => {
           label: t("player.card.label", { name: p.name }),
           header: PlayerHeader(p.card),
           footer: ContextFooter(roleLabel(role)),
-          body: (box) => pizzaSvg(h, { series: overviewSeries(full, entries), id: "pzc" }, noHover, box)
+          body: (box) => pizzaSvg(h, { series: overviewSeries(full, entries, o.categories), id: "pzc" }, noHover, box)
         })),
         ExportPngButton(h, {
           key: "export-player",

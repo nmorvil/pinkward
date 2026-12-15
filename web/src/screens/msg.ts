@@ -2,10 +2,10 @@
 import { Command, UiSchema } from "@effect/ui"
 import { Effect, Schema, Stream } from "effect"
 import {
+  catalog,
   championNames,
   championRefs,
   championsPlayed,
-  metrics,
   player,
   playerContext,
   players,
@@ -14,8 +14,10 @@ import {
   ratingCatalog,
   type Resource,
   swr,
-  userWaiting
+  userWaiting,
+  viaApi
 } from "../data/api.ts"
+import { ApiError, NetworkError } from "../data/errors.ts"
 import { readWatchlist, type Watchlist, writeWatchlist } from "../data/watch.ts"
 import { pointerOnRow } from "../ui/DataTable.ts"
 import { loadScreen, type ScreenName } from "./lazy.ts"
@@ -23,7 +25,7 @@ import { pageAt } from "./pages.ts"
 
 export const Msg = UiSchema.TaggedEnum({
   Navigated: { hash: Schema.String },
-  LoadedCatalog: { metrics: Schema.Any },
+  LoadedCatalog: { catalog: Schema.Any },
   LoadedDirectory: { players: Schema.Any },
   LoadedList: {
     seq: Schema.Number,
@@ -38,7 +40,7 @@ export const Msg = UiSchema.TaggedEnum({
   LoadedChampionNames: { names: Schema.Any },
   LoadedContext: { key: Schema.String, context: Schema.Any },
   LoadedScreen: { screen: Schema.String },
-  FailedLoad: { reason: Schema.String },
+  FailedLoad: { error: ApiError },
   Retried: {},
   Typed: { value: Schema.String },
   PickedCategory: { value: Schema.String },
@@ -87,31 +89,33 @@ class Go extends Command.Service<Go>()("pinkward/Go", { args: { hash: Schema.Str
   )
 }
 
-const failed = (reason: string) => Effect.succeed(Msg.FailedLoad({ reason }))
-
 class LoadScreen extends Command.Service<LoadScreen>()("pinkward/LoadScreen", {
   args: { screen: Schema.String },
   success: Msg
 }) {
   static readonly layer = this.toLayer(({ screen }) =>
-    Effect.tryPromise({ try: () => loadScreen(screen as ScreenName), catch: (e) => String(e) }).pipe(
+    Effect.tryPromise({
+      try: () => loadScreen(screen as ScreenName),
+      catch: (e) => new NetworkError({ url: screen, reason: e instanceof Error ? e.message : String(e) })
+    }).pipe(
       Effect.map(() => Msg.LoadedScreen({ screen })),
-      Effect.catch((reason) => Effect.succeed(Msg.FailedLoad({ reason })))
-    )
-  )
-}
-
-class LoadCatalog extends Command.Service<LoadCatalog>()("pinkward/LoadCatalog", { args: {}, success: Msg }) {
-  static readonly layer = this.toLayer(() =>
-    Effect.tryPromise({ try: () => metrics(), catch: (e) => String(e) }).pipe(
-      Effect.map((m) => Msg.LoadedCatalog({ metrics: m })),
-      Effect.catch(failed)
+      Effect.catch((error) => Effect.succeed(Msg.FailedLoad({ error })))
     )
   )
 }
 
 const load = <T>(r: Resource<T>, ok: (value: T) => typeof Msg.Type) =>
-  swr<T, typeof Msg.Type>(r, ok, (reason) => Msg.FailedLoad({ reason }))
+  swr<T, typeof Msg.Type>(r, ok, (error) => Msg.FailedLoad({ error }))
+
+/** The metric catalog and its categories. */
+class LoadCatalog extends Command.Service<LoadCatalog>()("pinkward/LoadCatalog", {
+  args: {},
+  success: Msg,
+  stream: true,
+  mode: "switch"
+}) {
+  static readonly layer = this.toLayer(viaApi.stream(() => load(catalog, (c) => Msg.LoadedCatalog({ catalog: c }))))
+}
 
 // The loads below are streams (`swr`): the kept answer at once, then the server's if it changed. `switch`: a new
 // load cuts the previous one of its kind (its request is aborted), so a late answer never covers a newer one.
@@ -123,7 +127,7 @@ class LoadDirectory extends Command.Service<LoadDirectory>()("pinkward/LoadDirec
   stream: true,
   mode: "switch"
 }) {
-  static readonly layer = this.toLayer(({ period }) =>
+  static readonly layer = this.toLayer(viaApi.stream(({ period }: { readonly period: string }) =>
     load(
       players({
         period,
@@ -141,7 +145,7 @@ class LoadDirectory extends Command.Service<LoadDirectory>()("pinkward/LoadDirec
       }),
       (page) => Msg.LoadedDirectory({ players: page.players })
     )
-  )
+  ))
 }
 
 /** The rows the scouting table asks for at a time. */
@@ -176,8 +180,12 @@ class LoadList extends Command.Service<LoadList>()("pinkward/LoadList", {
   stream: true,
   mode: "switch"
 }) {
-  static readonly layer = this.toLayer(
-    ({ champion, dir, ids, lp_max, lp_min, offset, period, q, role, seq, sort, tier, tracked }) => {
+  static readonly layer = this.toLayer(viaApi.stream(
+    (
+      { champion, dir, ids, lp_max, lp_min, offset, period, q, role, seq, sort, tier, tracked }: Schema.Struct<
+        typeof ListArgs
+      >["Type"]
+    ) => {
       const query = {
         period,
         role,
@@ -196,7 +204,7 @@ class LoadList extends Command.Service<LoadList>()("pinkward/LoadList", {
         (page) => Msg.LoadedList({ seq, key: listKey(query), players: page.players, total: page.total, offset })
       )
     }
-  )
+  ))
 }
 
 /** A player sheet for one set of filters. */
@@ -217,12 +225,14 @@ class LoadDetail extends Command.Service<LoadDetail>()("pinkward/LoadDetail", {
   mode: "switch",
   group: ["lane"]
 }) {
-  static readonly layer = this.toLayer(({ champion, period, puuid, role }) =>
+  static readonly layer = this.toLayer(viaApi.stream((
+    { champion, period, puuid, role }: { puuid: string; period: string; role: string; champion: string }
+  ) =>
     load(
       player(puuid, { period, role, champion }),
       (detail) => Msg.LoadedDetail({ key: detailKey(puuid, period, role, champion), puuid, detail })
     )
-  )
+  ))
 }
 
 class LoadContext extends Command.Service<LoadContext>()("pinkward/LoadContext", {
@@ -231,12 +241,12 @@ class LoadContext extends Command.Service<LoadContext>()("pinkward/LoadContext",
   stream: true,
   mode: "switch"
 }) {
-  static readonly layer = this.toLayer(({ period, puuid }) =>
+  static readonly layer = this.toLayer(viaApi.stream(({ period, puuid }: { puuid: string; period: string }) =>
     load(
       playerContext(puuid, period),
       (context) => Msg.LoadedContext({ key: `${puuid}|${period}`, context })
     )
-  )
+  ))
 }
 
 /** The pause before a hovered row is loaded: the pointer passing over rows asks nothing. */
@@ -261,10 +271,8 @@ class LoadChampionNames extends Command.Service<LoadChampionNames>()("pinkward/L
   args: {},
   success: Msg
 }) {
-  static readonly layer = this.toLayer(() =>
-    Effect.promise(() => championNames()).pipe(
-      Effect.map((names) => Msg.LoadedChampionNames({ names }))
-    )
+  static readonly layer = this.toLayer(
+    viaApi.effect(() => Effect.map(championNames, (names) => Msg.LoadedChampionNames({ names })))
   )
 }
 
@@ -278,26 +286,24 @@ class Prefetch extends Command.Service<Prefetch>()("pinkward/Prefetch", {
   success: Msg,
   mode: "switch"
 }) {
-  static readonly layer = this.toLayer(({ period, puuid }) =>
-    Effect.gen(function*() {
-      const start = performance.now()
-      yield* Effect.sleep(HOVER_DELAY)
-      const ready = yield* Effect.tryPromise({ try: (signal) => prefetchPlayer(puuid, period, signal), catch: String })
-      if (!ready) return Msg.Ignored()
-      const wait = PRERENDER_AFTER - (performance.now() - start)
-      if (wait > 0) yield* Effect.sleep(wait)
-      yield* idle(300)
-      return pointerOnRow() && !userWaiting() ? Msg.Prerender({ puuid, period }) : Msg.Ignored()
-    }).pipe(Effect.catch(() => Effect.succeed(Msg.Ignored())))
+  static readonly layer = this.toLayer(
+    viaApi.effect(({ period, puuid }: { puuid: string; period: string }) =>
+      Effect.gen(function*() {
+        const start = performance.now()
+        yield* Effect.sleep(HOVER_DELAY)
+        if (!(yield* prefetchPlayer(puuid, period))) return Msg.Ignored()
+        const wait = PRERENDER_AFTER - (performance.now() - start)
+        if (wait > 0) yield* Effect.sleep(wait)
+        yield* idle(300)
+        return pointerOnRow() && !userWaiting() ? Msg.Prerender({ puuid, period }) : Msg.Ignored()
+      })
+    )
   )
 }
 
 class LoadRatings extends Command.Service<LoadRatings>()("pinkward/LoadRatings", { args: {}, success: Msg }) {
-  static readonly layer = this.toLayer(() =>
-    Effect.tryPromise({ try: () => ratingCatalog(), catch: (e) => String(e) }).pipe(
-      Effect.map((ratings) => Msg.LoadedRatings({ ratings })),
-      Effect.catch(() => Effect.succeed(Msg.LoadedRatings({ ratings: [] })))
-    )
+  static readonly layer = this.toLayer(
+    viaApi.effect(() => Effect.map(ratingCatalog, (ratings) => Msg.LoadedRatings({ ratings })))
   )
 }
 
@@ -311,16 +317,18 @@ class LoadChampions extends Command.Service<LoadChampions>()("pinkward/LoadChamp
   stream: true,
   mode: "switch"
 }) {
-  static readonly layer = this.toLayer(({ period, role }) =>
-    Stream.unwrap(Effect.map(
-      Effect.promise(() => championNames()),
-      (names) =>
-        swr(
-          championsPlayed(period, role),
-          (played) => Msg.LoadedChampions({ champions: championRefs(played, names) }),
-          () => Msg.LoadedChampions({ champions: [] })
-        )
-    ))
+  static readonly layer = this.toLayer(
+    viaApi.stream(({ period, role }: { period: string; role: string }) =>
+      Stream.unwrap(Effect.map(
+        championNames,
+        (names) =>
+          swr(
+            championsPlayed(period, role),
+            (played) => Msg.LoadedChampions({ champions: championRefs(played, names) }),
+            () => Msg.LoadedChampions({ champions: [] })
+          )
+      ))
+    )
   )
 }
 
@@ -365,8 +373,10 @@ class LoadWatch extends Command.Service<LoadWatch>()("pinkward/LoadWatch", {
   stream: true,
   mode: "switch"
 }) {
-  static readonly layer = this.toLayer(({ ids, period }) =>
-    load(players(watchQuery(ids, period)), (page) => Msg.LoadedWatch({ key: ids, players: page.players }))
+  static readonly layer = this.toLayer(
+    viaApi.stream(({ ids, period }: { ids: string; period: string }) =>
+      load(players(watchQuery(ids, period)), (page) => Msg.LoadedWatch({ key: ids, players: page.players }))
+    )
   )
 }
 
@@ -409,7 +419,7 @@ class ImportWatch extends Command.Service<ImportWatch>()("pinkward/ImportWatch",
   success: Msg
 }) {
   static readonly layer = this.toLayer(({ file }) =>
-    Effect.tryPromise({ try: () => file.text(), catch: String }).pipe(
+    Effect.tryPromise(() => file.text()).pipe(
       Effect.map((text) => Msg.ImportedWatch({ text })),
       Effect.catch(() => Effect.succeed(Msg.FailedImport()))
     )

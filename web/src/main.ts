@@ -3,6 +3,7 @@ import "./ui/Surface.css"
 import "./i18n/boot.ts"
 import { BrowserHost } from "@effect/ui/html"
 import { Effect, Layer } from "effect"
+import { ApiLive } from "./data/api.ts"
 import { App } from "./screens/App.ts"
 
 // The router reads the address hash: every change reaches the app as a document event.
@@ -18,6 +19,11 @@ const preloadFonts = () => {
 if (typeof requestIdleCallback === "function") requestIdleCallback(preloadFonts, { timeout: 3000 })
 else setTimeout(preloadFonts, 1000)
 
-const Main = BrowserHost.mount(App, {}, document.getElementById("root")!)
+// `?mock=1`: the bundled snapshot answers instead of the server (its code loads only then).
+const ApiLayer = new URLSearchParams(location.search).get("mock") === "1"
+  ? Layer.unwrap(Effect.promise(() => import("./data/mock.ts")).pipe(Effect.map((m) => m.ApiMock)))
+  : ApiLive
+
+const Main = BrowserHost.mount(App, {}, document.getElementById("root")!).pipe(Layer.provide(ApiLayer))
 
 Layer.launch(Main).pipe(Effect.runFork)

@@ -1,9 +1,8 @@
 // Scouting: "which players should I look at?" A filterable, sortable table of percentiles.
 // The server filters, sorts and paginates (`/api/players`): the table holds the pages loaded so far.
 import type { Html } from "@effect/ui/html"
-import type { ApiMetric, ApiRatingInfo, ChampionNames } from "../data/api.ts"
+import type { ApiCategory, ApiMetric, ApiRatingInfo, ChampionNames } from "../data/api.ts"
 import { championDisplayName, PERIODS } from "../data/api.ts"
-import { categoryIds, categoryLabel } from "../data/categories.ts"
 import { type ScoutRow, shortOf } from "../data/derive.ts"
 import { num, t } from "../i18n/index.ts"
 import {
@@ -130,14 +129,15 @@ const baseColumns = (rating: ApiRatingInfo | undefined, champion: string): Reado
 const columnCache = new WeakMap<ReadonlyArray<ApiMetric>, Map<string, ReadonlyArray<Column<ScoutRow>>>>()
 
 /** The metrics of a category, from the catalog (`category`): the flagship ones first. Overview: one flagship per category. */
-const metricsOf = (catalog: ReadonlyArray<ApiMetric>, category: string) =>
+const metricsOf = (catalog: ReadonlyArray<ApiMetric>, categories: ReadonlyArray<ApiCategory>, category: string) =>
   category === "overview"
-    ? categoryIds().flatMap((c) => catalog.find((m) => m.category === c && m.featured) ?? [])
+    ? categories.flatMap((c) => catalog.find((m) => m.category === c.id && m.featured) ?? [])
     : catalog.filter((m) => m.category === category)
       .sort((a, b) => Number(b.featured) - Number(a.featured)).slice(0, MAX_COLUMNS)
 
 const columnsFor = (
   catalog: ReadonlyArray<ApiMetric>,
+  categories: ReadonlyArray<ApiCategory>,
   category: string,
   rating: ApiRatingInfo | undefined,
   champion: string
@@ -149,7 +149,7 @@ const columnsFor = (
   if (hit !== undefined) return hit
   const columns = [
     ...baseColumns(rating, champion),
-    ...metricsOf(catalog, category).map((m, i): Column<ScoutRow> => {
+    ...metricsOf(catalog, categories, category).map((m, i): Column<ScoutRow> => {
       const from = FROM(i)
       return {
         key: m.metric,
@@ -361,6 +361,7 @@ export const Scouting = (h: Html.H<AppMsg>, o: {
   readonly rows: ReadonlyArray<ScoutRow>
   readonly total: number
   readonly catalog: ReadonlyArray<ApiMetric>
+  readonly categories: ReadonlyArray<ApiCategory>
   readonly ratings: ReadonlyArray<ApiRatingInfo>
   /** The rating the table shows (and sorts on by default). */
   readonly rating: string
@@ -417,7 +418,7 @@ export const Scouting = (h: Html.H<AppMsg>, o: {
       value: o.category,
       options: [
         { value: "overview", label: t("cat.overview") },
-        ...categoryIds().filter((c) => present.has(c)).map((c) => ({ value: c, label: categoryLabel(c) }))
+        ...o.categories.filter((c) => present.has(c.id)).map((c) => ({ value: c.id, label: c.label }))
       ],
       onPick: (value) => M.PickedCategory({ value })
     }),
@@ -435,7 +436,7 @@ export const Scouting = (h: Html.H<AppMsg>, o: {
     DataTable(h, {
       key: `scouting-${o.category}-${o.rating}-${champion}`,
       label: championName === "" ? t("scouting.table") : `${t("scouting.table")}, ${championName}`,
-      columns: columnsFor(o.catalog, o.category, info, champion),
+      columns: columnsFor(o.catalog, o.categories, o.category, info, champion),
       rows: o.rows,
       loading: o.loading,
       remote: true,

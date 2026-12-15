@@ -1,8 +1,7 @@
 // Comparison: "which of the two?" Two headers, one radar, then the percentiles face to face.
 // By default only the metrics where the two players are 20 points apart or more.
 import type { Html } from "@effect/ui/html"
-import type { ApiMetric, ApiPlayerDetail, ApiRatingInfo, ChampionNames } from "../data/api.ts"
-import { categoryIds, categoryLabel } from "../data/categories.ts"
+import type { ApiCategory, ApiMetric, ApiPlayerDetail, ApiRatingInfo, ChampionNames } from "../data/api.ts"
 import { categorySeries, defaultRating, entriesOf, type Entry, ratingOn } from "../data/derive.ts"
 import { num, t } from "../i18n/index.ts"
 import {
@@ -70,6 +69,7 @@ export const CompareScreen = (h: Html.H<AppMsg>, o: {
   readonly a: ApiPlayerDetail | undefined
   readonly b: ApiPlayerDetail | undefined
   readonly catalog: ReadonlyArray<ApiMetric>
+  readonly categories: ReadonlyArray<ApiCategory>
   readonly ratings: ReadonlyArray<ApiRatingInfo>
   readonly showAll: boolean
   readonly championNames: ChampionNames
@@ -94,8 +94,8 @@ export const CompareScreen = (h: Html.H<AppMsg>, o: {
   const esA = entriesOf(o.catalog, a.metrics)
   const esB = entriesOf(o.catalog, b.metrics)
   const pct = (es: ReadonlyArray<Entry>, key: string) => es.find((e) => e.m.metric === key)?.pct ?? null
-  const all: ReadonlyArray<CompareGroup> = categoryIds().flatMap((c) => {
-    const rows = o.catalog.filter((m) => m.category === c)
+  const all: ReadonlyArray<CompareGroup> = o.categories.flatMap((c) => {
+    const rows = o.catalog.filter((m) => m.category === c.id)
       .map((m) => ({
         key: m.metric,
         label: m.label,
@@ -104,7 +104,7 @@ export const CompareScreen = (h: Html.H<AppMsg>, o: {
         ...(m.direction === "none" ? { neutral: true } : {})
       }))
       .filter((r) => r.a !== null || r.b !== null)
-    return rows.length === 0 ? [] : [{ key: c, label: categoryLabel(c), rows }]
+    return rows.length === 0 ? [] : [{ key: c.id, label: c.label, rows }]
   })
   const count = all.reduce((n, g) => n + g.rows.length, 0)
   const groups = o.showAll ? all : all.flatMap((g): ReadonlyArray<CompareGroup> => {
@@ -123,7 +123,10 @@ export const CompareScreen = (h: Html.H<AppMsg>, o: {
       title: t("compare.profile"),
       children: [
         h.div.class("app-radar").children(
-          RadarChart(h, { key: "radar-cmp", series: [categorySeries(nameA, esA), categorySeries(nameB, esB)] })
+          RadarChart(h, {
+            key: "radar-cmp",
+            series: [categorySeries(nameA, esA, o.categories), categorySeries(nameB, esB, o.categories)]
+          })
         )
       ]
     }),

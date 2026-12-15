@@ -1,8 +1,7 @@
 // What the screens compute from the API: roles, ranks, formatted values, category averages, series.
 import { hasKey, num, t } from "../i18n/index.ts"
 import type { Metric, Role, Series, Tier } from "../ui/index.ts"
-import type { ApiMetric, ApiMetricStat, ApiPlayer, ApiRating, ApiRatingInfo } from "./api.ts"
-import { categoryIds, categoryLabel } from "./categories.ts"
+import type { ApiCategory, ApiMetric, ApiMetricStat, ApiPlayer, ApiRating, ApiRatingInfo } from "./api.ts"
 
 /** Below this many games a percentile is not shown (the engine ranks players with at least this many, too). */
 export const MIN_GAMES = 10
@@ -182,18 +181,23 @@ export const entriesOf = (
 const mean = (xs: ReadonlyArray<number>) => (xs.length === 0 ? null : xs.reduce((a, b) => a + b, 0) / xs.length)
 
 /** The average percentile of each category (null when no metric has enough games). Neutral metrics do not count. */
-export const categoryAverages = (es: ReadonlyArray<Entry>) =>
-  categoryIds().map((c) => ({
-    category: c,
-    pct: mean(es.filter((e) => e.m.category === c && !e.neutral).flatMap((e) => e.pct ?? []))
+export const categoryAverages = (es: ReadonlyArray<Entry>, categories: ReadonlyArray<ApiCategory>) =>
+  categories.map((c) => ({
+    category: c.id,
+    label: c.label,
+    pct: mean(es.filter((e) => e.m.category === c.id && !e.neutral).flatMap((e) => e.pct ?? []))
   }))
 
 /** The radar's data: one axis per category that has data (at least three are needed to draw a polygon). */
-export const categorySeries = (name: string, es: ReadonlyArray<Entry>): Series => ({
+export const categorySeries = (
+  name: string,
+  es: ReadonlyArray<Entry>,
+  categories: ReadonlyArray<ApiCategory>
+): Series => ({
   player: name,
-  values: categoryAverages(es).map((c): Metric => ({
+  values: categoryAverages(es, categories).map((c): Metric => ({
     metric: c.category,
-    label: categoryLabel(c.category),
+    label: c.label,
     value: c.pct,
     pct: c.pct,
     decimals: 0,
@@ -219,10 +223,14 @@ export const metricOf = (e: Entry, group?: string): Metric => {
 }
 
 /** The overview pizza: the flagship metrics, slices grouped and named by category. */
-export const overviewSeries = (name: string, es: ReadonlyArray<Entry>): Series => ({
+export const overviewSeries = (
+  name: string,
+  es: ReadonlyArray<Entry>,
+  categories: ReadonlyArray<ApiCategory>
+): Series => ({
   player: name,
-  values: categoryIds().flatMap((c) =>
-    es.filter((e) => e.m.featured && e.m.category === c && e.pct !== null).map((e) => metricOf(e, categoryLabel(c)))
+  values: categories.flatMap((c) =>
+    es.filter((e) => e.m.featured && e.m.category === c.id && e.pct !== null).map((e) => metricOf(e, c.label))
   )
 })
 
