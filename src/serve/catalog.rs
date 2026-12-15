@@ -131,8 +131,8 @@ fn describe(sql: &str) -> String {
     sql.split_whitespace().take(3).collect::<Vec<_>>().join(" ")
 }
 
-pub(super) fn lit(s: &str) -> String {
-    s.replace('\'', "''")
+pub(super) fn placeholders(n: usize) -> String {
+    (0..n).map(|_| "?").collect::<Vec<_>>().join(", ")
 }
 
 pub(super) fn nonempty(s: &Option<String>) -> Option<&str> {

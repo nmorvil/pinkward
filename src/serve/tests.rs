@@ -166,6 +166,57 @@ fn ratings_in_the_catalog_the_list_and_the_detail() {
 }
 
 #[test]
+fn request_values_are_bound_as_parameters() {
+    use crate::ratings::fixture::{db, rating};
+    let db = db(&[rating("r", "[weights]\nm = 1")]);
+    let trapped_role = "TOP' OR '1'='1";
+    let trapped_champion = "x'); DROP TABLE players; --";
+    let trapped_puuid = "a' OR '1'='1";
+    let trapped_ids = "a', b', x'); DROP TABLE players; --";
+
+    assert_eq!(page(&db, &format!("role={trapped_role}"))["total"], 0);
+    assert_eq!(page(&db, &format!("q={trapped_role}"))["total"], 0);
+    assert_eq!(
+        page(&db, &format!("champion={trapped_champion}"))["total"],
+        0
+    );
+    assert_eq!(page(&db, &format!("ids={trapped_ids}"))["total"], 0);
+
+    let q = DetailQuery {
+        period: None,
+        role: Some(trapped_role.to_string()),
+        champion: None,
+    };
+    let d = db
+        .with(|c| player_detail_with(c, "a", &q))
+        .unwrap()
+        .unwrap();
+    assert_eq!(d["metrics"], json!([]));
+    assert_eq!(d["champion_metrics"], json!([]));
+
+    let q = DetailQuery {
+        period: None,
+        role: Some("JUNGLE".into()),
+        champion: Some(trapped_champion.to_string()),
+    };
+    let d = db
+        .with(|c| player_detail_with(c, "a", &q))
+        .unwrap()
+        .unwrap();
+    assert_eq!(d["metrics"], json!([]));
+
+    assert!(db
+        .with(|c| player_detail_with(c, trapped_puuid, &DetailQuery::default()))
+        .unwrap()
+        .is_none());
+
+    let players: i64 = db
+        .with(|c| Ok(c.query_row("SELECT count(*) FROM players", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(players, 3);
+}
+
+#[test]
 fn readers_are_not_held_up_by_the_writer() {
     let db = fixture::db();
     let readers = Readers::new(&db, 2).unwrap();

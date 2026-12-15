@@ -1,6 +1,6 @@
 //! A player's sheet: roles, champions, recent games, metrics and ratings, queried in parallel.
 use super::catalog::{
-    built, catalog, has_table, lit, nonempty, period, query_json, Catalog, CATALOG,
+    built, catalog, has_table, nonempty, period, placeholders, query_json, Catalog, CATALOG,
 };
 use super::http::SPANS;
 use super::profile::{champion_metrics, champion_sliced_metrics, champions_of};
@@ -40,8 +40,8 @@ pub fn player_detail_with(
     if !built(conn)? {
         let Some(Value::Object(mut player)) = query_json(
             conn,
-            &format!("SELECT * FROM players WHERE puuid = '{}'", lit(puuid)),
-            &[],
+            "SELECT * FROM players WHERE puuid = ?",
+            &[puuid.to_string()],
         )?
         .into_iter()
         .next() else {
@@ -88,10 +88,9 @@ pub fn player_detail_with(
                     // 1,000,000 games); the puuid still has to match
                     "SELECT p.*, pp.games AS pp_games, pp.winrate AS pp_winrate, pp.main_role AS pp_main_role
                      FROM players p LEFT JOIN player_period pp ON pp.player_id = p.player_id AND pp.period_days = {days_p}
-                     WHERE p.player_id = {id} AND p.puuid = '{}'",
-                    lit(&puuid_p)
+                     WHERE p.player_id = {id} AND p.puuid = ?"
                 ),
-                &[],
+                &[puuid_p],
             )?
             .into_iter()
             .next())
@@ -208,24 +207,23 @@ fn join_worker<T>(h: QueryJob<T>) -> Result<(T, Vec<(String, f64)>)> {
 /// The player's metrics for the sheet's role and the period (player-grain metrics: the longest period).
 fn player_metrics(conn: &Connection, id: i64, role: &str, per: Period) -> Result<Vec<Value>> {
     let cat = catalog(conn)?;
-    let names = cat
-        .metrics
-        .iter()
-        .map(|(m, _)| format!("'{}'", lit(m)))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let player_metrics = cat
+    let names = placeholders(cat.metrics.len());
+    let mut args: Vec<String> = cat.metrics.iter().map(|(m, _)| m.clone()).collect();
+    args.push(role.to_string());
+    let player_metrics: Vec<String> = cat
         .metrics
         .iter()
         .filter(|(_, player_grain)| *player_grain)
-        .map(|(m, _)| format!("'{}'", lit(m)))
-        .collect::<Vec<_>>()
-        .join(", ");
+        .map(|(m, _)| m.clone())
+        .collect();
     let period = if per.days == per.longest || player_metrics.is_empty() {
         format!("mp.period_days = {}", per.days)
     } else {
+        let ph = placeholders(player_metrics.len());
+        args.extend(player_metrics.iter().cloned());
+        args.extend(player_metrics.iter().cloned());
         format!(
-            "((mp.period_days = {} AND mp.metric NOT IN ({player_metrics})) OR (mp.period_days = {} AND mp.metric IN ({player_metrics})))",
+            "((mp.period_days = {} AND mp.metric NOT IN ({ph})) OR (mp.period_days = {} AND mp.metric IN ({ph})))",
             per.days, per.longest
         )
     };
@@ -240,12 +238,11 @@ fn player_metrics(conn: &Connection, id: i64, role: &str, per: Period) -> Result
              LEFT JOIN player_percentiles pc ON pc.player_id = mp.player_id AND pc.role = mp.role AND pc.period_days = {days}
              LEFT JOIN metric_reference r ON r.metric = mp.metric AND r.role = mp.role AND r.period_days = mp.period_days
                  AND r.score = '-infinity'::DOUBLE
-             WHERE mp.player_id = {id} AND mp.role = '{role}' AND {period}
+             WHERE mp.player_id = {id} AND mp.role = ? AND {period}
              ORDER BY mp.metric",
-            role = lit(role),
             days = per.days
         ),
-        &[],
+        &args,
     )
 }
 
@@ -255,11 +252,10 @@ fn player_ratings(conn: &Connection, id: i64, role: &str, per: Period) -> Result
         conn,
         &format!(
             "SELECT rating, champion, games, score, coverage FROM player_rating
-             WHERE player_id = {id} AND role = '{}' AND period_days = {} ORDER BY rating, champion NULLS FIRST",
-            lit(role),
+             WHERE player_id = {id} AND role = ? AND period_days = {} ORDER BY rating, champion NULLS FIRST",
             per.days
         ),
-        &[],
+        &[role.to_string()],
     )
 }
 
@@ -283,12 +279,15 @@ fn player_recent(
     role: Option<&str>,
     champion: Option<&str>,
 ) -> Result<Vec<Value>> {
+    let mut args = vec![];
     let mut recent = vec![format!("g.player_id = {id}"), per.since("g.game_start")];
     if let Some(r) = role {
-        recent.push(format!("g.role = '{}'", lit(r)));
+        recent.push("g.role = ?".into());
+        args.push(r.to_string());
     }
     if let Some(c) = champion {
-        recent.push(format!("lower(g.champion_name) = lower('{}')", lit(c)));
+        recent.push("lower(g.champion_name) = lower(?)".into());
+        args.push(c.to_string());
     }
     let (lp_join, lp_col) = if has_table(conn, "prof_lp_games")? {
         (
@@ -306,7 +305,7 @@ fn player_recent(
              FROM player_games g {lp_join} WHERE {} ORDER BY g.game_start DESC LIMIT 20",
             recent.join(" AND ")
         ),
-        &[],
+        &args,
     )
 }
 
