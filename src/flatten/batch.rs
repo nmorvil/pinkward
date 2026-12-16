@@ -118,7 +118,10 @@ impl Batch {
             "account" => tables[ACCOUNTS].add_row(pool, &[key_cell, ts], v),
             // `key` is unused: the version is in the document
             "items" => {
-                let version = Cell::Str(pool.id(v["version"].as_str().unwrap_or_default()));
+                let version = v["version"]
+                    .as_str()
+                    .context("items document: missing or non-string version")?;
+                let version = Cell::Str(pool.id(version));
                 for (id, item) in v["data"].as_object().into_iter().flatten() {
                     let id = Cell::Str(pool.id(id));
                     tables[ITEMS].add_row(pool, &[id, ts.clone(), version.clone()], item);

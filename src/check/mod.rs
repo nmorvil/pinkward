@@ -26,7 +26,7 @@ use anyhow::{bail, Result};
 use metric::check_metric;
 use model::{check_cycles, check_model};
 use rating::check_rating;
-use sources::{check_names, read_sources, Source};
+use sources::{check_names, read_sources, Entry};
 use std::{
     collections::BTreeMap,
     fmt,
@@ -68,8 +68,8 @@ pub fn check_dir(root: &Path, params: Option<&BTreeMap<String, toml::Value>>) ->
     let load = |dir: &str, recursive: bool, ext: &str, problems: &mut Vec<Problem>| {
         read_sources(&root.join(dir), root, recursive, ext)
             .into_iter()
-            .filter_map(|(s, err)| match err {
-                Some(e) => {
+            .filter_map(|entry| match entry {
+                Entry::File(s, Some(e)) => {
                     problems.push(Problem {
                         file: s.shown,
                         line: 0,
@@ -77,7 +77,15 @@ pub fn check_dir(root: &Path, params: Option<&BTreeMap<String, toml::Value>>) ->
                     });
                     None
                 }
-                None => Some(s),
+                Entry::File(s, None) => Some(s),
+                Entry::Dir(p) => {
+                    problems.push(Problem {
+                        file: p,
+                        line: 0,
+                        message: "cannot be read: Is a directory".into(),
+                    });
+                    None
+                }
             })
             .collect::<Vec<_>>()
     };
@@ -90,18 +98,23 @@ pub fn check_dir(root: &Path, params: Option<&BTreeMap<String, toml::Value>>) ->
     check_cycles(&models, &mut problems);
 
     // metrics/ is read flat: a sub-folder would be silently skipped.
-    let (dirs, files): (Vec<_>, Vec<_>) = read_sources(&root.join("metrics"), root, false, "sql")
-        .into_iter()
-        .partition(|(s, _)| root.join(&s.shown).is_dir());
-    for (d, _) in dirs {
-        problems.push(Problem {
-            file: d.shown,
-            line: 0,
-            message: "metrics are read from the top of metrics/ only: this folder is ignored"
-                .into(),
-        });
+    let mut metric_sources = vec![];
+    for entry in read_sources(&root.join("metrics"), root, false, "sql") {
+        match entry {
+            Entry::File(s, Some(e)) => problems.push(Problem {
+                file: s.shown,
+                line: 0,
+                message: format!("cannot be read: {e}"),
+            }),
+            Entry::File(s, None) => metric_sources.push(s),
+            Entry::Dir(p) => problems.push(Problem {
+                file: p,
+                line: 0,
+                message: "metrics are read from the top of metrics/ only: this folder is ignored"
+                    .into(),
+            }),
+        }
     }
-    let metric_sources: Vec<Source> = files.into_iter().map(|(s, _)| s).collect();
     check_names(&metric_sources, "metrics", &mut problems);
     // The categories and the translations: each problem of these files is reported, then checked against the rest.
     let translations = crate::texts::load_translations(&root.join("i18n")).unwrap_or_else(|e| {

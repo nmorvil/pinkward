@@ -13,6 +13,13 @@ pub(super) struct Source {
     pub(super) text: String,
 }
 
+pub(super) enum Entry {
+    /// A source file and how reading it failed, if it did.
+    File(Source, Option<String>),
+    /// A directory found while reading a non-recursive folder.
+    Dir(PathBuf),
+}
+
 pub(super) struct Out<'a> {
     pub(super) file: &'a Path,
     pub(super) problems: &'a mut Vec<Problem>,
@@ -28,44 +35,69 @@ impl Out<'_> {
     }
 }
 
-pub(super) fn read_sources(
-    dir: &Path,
-    root: &Path,
-    recursive: bool,
-    ext: &str,
-) -> Vec<(Source, Option<String>)> {
-    // (source, read error)
-    fn walk(dir: &Path, recursive: bool, ext: &str, out: &mut Vec<PathBuf>) {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            return;
+pub(super) fn read_sources(dir: &Path, root: &Path, recursive: bool, ext: &str) -> Vec<Entry> {
+    // (path, read_dir error; a directory found by a non-recursive scan has no error)
+    fn walk(dir: &Path, recursive: bool, ext: &str, out: &mut Vec<(PathBuf, Option<String>)>) {
+        let rd = match std::fs::read_dir(dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => {
+                out.push((dir.to_path_buf(), Some(e.to_string())));
+                return;
+            }
         };
-        for p in rd.filter_map(|e| e.ok().map(|e| e.path())) {
+        for entry in rd {
+            let p = match entry {
+                Ok(e) => e.path(),
+                Err(e) => {
+                    out.push((dir.to_path_buf(), Some(e.to_string())));
+                    continue;
+                }
+            };
             if p.is_dir() {
                 if recursive {
                     walk(&p, recursive, ext, out);
                 } else {
-                    out.push(p);
+                    out.push((p, None));
                 }
             } else if p.extension().is_some_and(|x| x == ext) {
-                out.push(p);
+                out.push((p, None));
             }
         }
     }
-    let mut files = vec![];
-    walk(dir, recursive, ext, &mut files);
-    files.sort();
-    files
+    let mut entries = vec![];
+    walk(dir, recursive, ext, &mut entries);
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries
         .into_iter()
-        .map(|p| {
+        .map(|(p, err)| {
             let shown = p.strip_prefix(root).unwrap_or(&p).to_path_buf();
+            if let Some(e) = err {
+                let name = p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default()
+                    .to_string();
+                return Entry::File(
+                    Source {
+                        shown,
+                        name,
+                        text: String::new(),
+                    },
+                    Some(e),
+                );
+            }
+            if p.is_dir() {
+                return Entry::Dir(shown);
+            }
             let name = p
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or_default()
                 .to_string();
             match std::fs::read_to_string(&p) {
-                Ok(text) => (Source { shown, name, text }, None),
-                Err(e) => (
+                Ok(text) => Entry::File(Source { shown, name, text }, None),
+                Err(e) => Entry::File(
                     Source {
                         shown,
                         name,

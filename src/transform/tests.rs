@@ -63,9 +63,7 @@ fn test_cfg(dir: &Path) -> config::Config {
 }
 
 fn memory_db() -> Db {
-    Db(std::sync::Arc::new(std::sync::Mutex::new(
-        Connection::open_in_memory().unwrap(),
-    )))
+    Db::from_connection(Connection::open_in_memory().unwrap())
 }
 
 /// The fixture timelines have no events: add a few of each kind, so that every model has something to compute.
@@ -252,9 +250,7 @@ fn full_pipeline_on_fixtures() {
             params
         },
     };
-    let db = Db(std::sync::Arc::new(std::sync::Mutex::new(
-        Connection::open_in_memory().unwrap(),
-    )));
+    let db = Db::from_connection(Connection::open_in_memory().unwrap());
     run_once(&cfg, &db, &root.join("transforms"), &root.join("metrics")).unwrap();
 
     // A pass leaves the flat tables bound to what its models read: bind them to every lot to count them.

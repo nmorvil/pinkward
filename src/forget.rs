@@ -455,12 +455,13 @@ pub fn run(cfg: &Config, db: &Db, target: &str) -> Result<()> {
              INSERT INTO _forget_kill_events SELECT * FROM _forget_events;",
         )?;
         if column_exists(conn, "riot_kill_damage", "participantId") {
-            let _ = conn.execute_batch(
+            conn.execute_batch(
                 "INSERT INTO _forget_kill_events
                  SELECT DISTINCT k.match_id, k.minute, k.event_index
                  FROM riot_kill_damage k JOIN _forget_parts f ON f.match_id = k.match_id
                  WHERE k.participantId = f.participant_id;",
-            );
+            )
+            .context("forget: reading riot_kill_damage")?;
         }
 
         let mut files = 0usize;
@@ -497,30 +498,47 @@ pub fn run(cfg: &Config, db: &Db, target: &str) -> Result<()> {
             bytes += t.bytes;
         }
 
-        // State of the collection: the player's mappings go; the match ids stay known.
-        for sql in [
-            "DELETE FROM _state_players WHERE puuid IN (SELECT puuid FROM _forget_puuids)
-                OR lower(riot_id) IN (SELECT riot_id FROM _forget_target WHERE riot_id IS NOT NULL)",
-            "DELETE FROM _state_match_ids WHERE puuid IN (SELECT puuid FROM _forget_puuids)",
-            "DELETE FROM _state_league_players WHERE puuid IN (SELECT puuid FROM _forget_puuids)",
-        ] {
-            let _ = conn.execute(sql, []);
-        }
         // Derived rows of the player go now; the models, metrics and ratings are rebuilt from the cleaned raw data.
-        let removed = purge_derived(conn, &puuids)?;
-        for table in [
-            "_state_models",
-            "_state_lots",
-            "_state_fit",
-            "_state_gen",
-            "_state_metrics",
-            "_state_moved_player_id",
-            "_metric_done",
-        ] {
-            if table_exists(conn, table)? {
-                conn.execute_batch(&format!("DELETE FROM {table}"))?;
+        let removed = crate::db::transaction(conn, || {
+            // State of the collection: the player's mappings go; the match ids stay known.
+            for (table, sql) in [
+                (
+                    "_state_players",
+                    "DELETE FROM _state_players WHERE puuid IN (SELECT puuid FROM _forget_puuids)
+                     OR lower(riot_id) IN (SELECT riot_id FROM _forget_target WHERE riot_id IS NOT NULL)",
+                ),
+                (
+                    "_state_match_ids",
+                    "DELETE FROM _state_match_ids WHERE puuid IN (SELECT puuid FROM _forget_puuids)",
+                ),
+                (
+                    "_state_league_players",
+                    "DELETE FROM _state_league_players WHERE puuid IN (SELECT puuid FROM _forget_puuids)",
+                ),
+            ] {
+                // A table the collection never needed (no league listed yet) has nothing to erase.
+                if table_exists(conn, table)? {
+                    conn.execute(sql, [])
+                        .with_context(|| format!("forget: erasing {table}"))?;
+                }
             }
-        }
+            let removed = purge_derived(conn, &puuids)?;
+            for table in [
+                "_state_models",
+                "_state_lots",
+                "_state_fit",
+                "_state_gen",
+                "_state_metrics",
+                "_state_moved_player_id",
+                "_metric_done",
+            ] {
+                if table_exists(conn, table)? {
+                    conn.execute_batch(&format!("DELETE FROM {table}"))
+                        .with_context(|| format!("forget: clearing {table}"))?;
+                }
+            }
+            Ok(removed)
+        })?;
         report = (files, bytes, removed);
         Ok(())
     })?;

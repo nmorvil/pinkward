@@ -163,6 +163,15 @@ impl<T> Timed<T> {
     }
 }
 
+/// Clears the thread-local catalog even when the request panics.
+struct CatalogGuard;
+
+impl Drop for CatalogGuard {
+    fn drop(&mut self) {
+        CATALOG.with(|k| *k.borrow_mut() = None);
+    }
+}
+
 /// Runs `f` on a reader connection, off the async threads, and returns its result with the SQL spans.
 pub(super) async fn blocking<T: Send + 'static>(
     api: Shared,
@@ -193,9 +202,8 @@ pub(super) async fn blocking<T: Send + 'static>(
                 }
             };
             CATALOG.with(|k| *k.borrow_mut() = Some(catalog));
-            let out = f(c);
-            CATALOG.with(|k| *k.borrow_mut() = None);
-            out
+            let _guard = CatalogGuard;
+            f(c)
         });
         let spans = SPANS.with(|s| std::mem::take(&mut *s.borrow_mut()));
         value.map(|v| Timed(v, spans))

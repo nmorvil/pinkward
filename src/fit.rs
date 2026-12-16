@@ -157,7 +157,7 @@ fn solve(mut a: Vec<f64>, mut b: Vec<f64>, n: usize) -> Result<Vec<f64>> {
 const BLOCKS: usize = 64;
 
 /// `f` over `BLOCKS` consecutive ranges of `0..n`, in parallel, the results in range order.
-fn by_blocks<T: Send>(n: usize, f: impl Fn(std::ops::Range<usize>) -> T + Sync) -> Vec<T> {
+fn by_blocks<T: Send>(n: usize, f: impl Fn(std::ops::Range<usize>) -> T + Sync) -> Result<Vec<T>> {
     let size = n.div_ceil(BLOCKS).max(1);
     let ranges: Vec<std::ops::Range<usize>> =
         (0..n).step_by(size).map(|a| a..(a + size).min(n)).collect();
@@ -165,7 +165,7 @@ fn by_blocks<T: Send>(n: usize, f: impl Fn(std::ops::Range<usize>) -> T + Sync) 
         .map_or(1, |w| w.get())
         .min(ranges.len().max(1));
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let mut out: Vec<(usize, T)> = std::thread::scope(|s| {
+    let mut out: Vec<(usize, T)> = std::thread::scope(|s| -> Result<_> {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
                 s.spawn(|| {
@@ -179,17 +179,29 @@ fn by_blocks<T: Send>(n: usize, f: impl Fn(std::ops::Range<usize>) -> T + Sync) 
                 })
             })
             .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().expect("fit worker"))
-            .collect()
-    });
+        let mut out = vec![];
+        for h in handles {
+            let mine = match h.join() {
+                Ok(mine) => mine,
+                Err(payload) => {
+                    let msg = payload
+                        .downcast_ref::<&str>()
+                        .map(|s| (*s).to_string())
+                        .or_else(|| payload.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| "unknown panic".into());
+                    bail!("fit worker panicked: {msg}");
+                }
+            };
+            out.extend(mine);
+        }
+        Ok(out)
+    })?;
     out.sort_by_key(|(k, _)| *k);
-    out.into_iter().map(|(_, v)| v).collect()
+    Ok(out.into_iter().map(|(_, v)| v).collect())
 }
 
 /// Penalized log-likelihood (to maximize) of `beta` on standardized rows `z` (n×(p+1), first column = 1).
-fn objective(z: &[f64], y: &[f64], beta: &[f64], q: usize, lambda: f64) -> f64 {
+fn objective(z: &[f64], y: &[f64], beta: &[f64], q: usize, lambda: f64) -> Result<f64> {
     let ll: f64 = by_blocks(y.len(), |rows| {
         let mut ll = 0.0;
         for i in rows {
@@ -203,10 +215,10 @@ fn objective(z: &[f64], y: &[f64], beta: &[f64], q: usize, lambda: f64) -> f64 {
             ll += y[i] * eta - softplus;
         }
         ll
-    })
+    })?
     .into_iter()
     .sum();
-    ll - 0.5 * lambda * beta[1..].iter().map(|b| b * b).sum::<f64>()
+    Ok(ll - 0.5 * lambda * beta[1..].iter().map(|b| b * b).sum::<f64>())
 }
 
 /// Logistic regression by Newton's method (IRLS) with a ridge penalty. `x` is row-major, `n` rows × `p` variables.
@@ -217,7 +229,12 @@ pub fn fit_logistic(x: &[f64], y: &[f64], p: usize, lambda: f64) -> Result<Logis
     if n == 0 {
         bail!("no rows to fit");
     }
-    assert_eq!(x.len(), n * p);
+    if x.len() != n * p {
+        bail!(
+            "input shape mismatch: {} values for {n} rows and {p} variables",
+            x.len()
+        );
+    }
     if y.iter().any(|&v| v != 0.0 && v != 1.0) {
         bail!("the target must be 0 or 1");
     }
@@ -242,7 +259,7 @@ pub fn fit_logistic(x: &[f64], y: &[f64], p: usize, lambda: f64) -> Result<Logis
         }
     }
     let mut beta = vec![0.0; q];
-    let mut obj = objective(&z, y, &beta, q, lambda);
+    let mut obj = objective(&z, y, &beta, q, lambda)?;
     for _ in 0..MAX_ITER {
         let parts = by_blocks(n, |rows| {
             let mut grad = vec![0.0; q];
@@ -260,7 +277,7 @@ pub fn fit_logistic(x: &[f64], y: &[f64], p: usize, lambda: f64) -> Result<Logis
                 }
             }
             (grad, hess)
-        });
+        })?;
         let mut grad = vec![0.0; q];
         let mut hess = vec![0.0; q * q];
         for (g, h) in &parts {
@@ -290,7 +307,7 @@ pub fn fit_logistic(x: &[f64], y: &[f64], p: usize, lambda: f64) -> Result<Logis
         let mut next_obj = obj;
         for _ in 0..20 {
             next = beta.iter().zip(&step).map(|(b, d)| b + t * d).collect();
-            next_obj = objective(&z, y, &next, q, lambda);
+            next_obj = objective(&z, y, &next, q, lambda)?;
             if next_obj >= obj - 1e-12 {
                 break;
             }
