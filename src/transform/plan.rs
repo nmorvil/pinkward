@@ -1,10 +1,7 @@
 //! The pass plan: what each model is (view, table, incremental) and what it depends on.
 
-use super::{
-    flat::hash_of,
-    model::{direct_deps, references, strip_sql, Materialized, Model},
-};
-use crate::{config::Config, flatten::DEFS, keys, metrics};
+use super::model::{direct_deps, references, strip_sql, Materialized, Model};
+use crate::{config::Config, flatten::DEFS, hash::hash_of, keys, metrics};
 use anyhow::{bail, Result};
 use std::collections::{BTreeMap, BTreeSet};
 

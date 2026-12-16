@@ -38,11 +38,7 @@ CREATE OR REPLACE MACRO pw_player_id(p) AS (md5_number_lower(p) & 92233720368547
 /// Creates the macros, unless the database already has these ones: replacing them changes the catalog, and the next
 /// checkpoint then writes the catalog of every table again (0.4 s on the 15,000 games of `perf-check`).
 pub fn install(conn: &duckdb::Connection) -> duckdb::Result<()> {
-    // FNV-1a: the same in every build, unlike std's hasher.
-    let version = MACROS.bytes().fold(0xcbf29ce484222325u64, |h, b| {
-        (h ^ b as u64).wrapping_mul(0x100000001b3)
-    });
-    let version = format!("{version:016x}");
+    let version = format!("{:016x}", crate::hash::bytes(MACROS.as_bytes()));
     let installed: Option<String> = conn
         .query_row("SELECT pw_macros_version()", [], |r| r.get(0))
         .ok();

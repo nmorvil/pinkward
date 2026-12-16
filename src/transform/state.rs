@@ -1,7 +1,12 @@
 //! Pass state: the model book (`_state_*`), the current `riot_*` views and the keys of new lots.
 
-use super::flat::{hash_of, riot_view, table_exists, table_lots};
-use crate::{flatten::DEFS, keys};
+use super::flat::{riot_view, table_exists, table_lots};
+use crate::{
+    flatten::DEFS,
+    hash::hash_of,
+    keys,
+    sql::{ident, lit, path},
+};
 use anyhow::Result;
 use duckdb::Connection;
 use std::{
@@ -71,10 +76,7 @@ impl Book {
 
     pub(super) fn write(&mut self, conn: &Connection) -> Result<()> {
         let list = |names: &mut dyn Iterator<Item = &String>| {
-            names
-                .map(|n| format!("'{}'", n.replace('\'', "''")))
-                .collect::<Vec<_>>()
-                .join(", ")
+            names.map(|n| lit(n)).collect::<Vec<_>>().join(", ")
         };
         if !self.reset.is_empty() {
             conn.execute_batch(&format!(
@@ -89,13 +91,7 @@ impl Book {
             let fps: Vec<String> = self
                 .dirty
                 .iter()
-                .map(|m| {
-                    format!(
-                        "('{}', '{}')",
-                        m.replace('\'', "''"),
-                        self.fingerprints[m].replace('\'', "''")
-                    )
-                })
+                .map(|m| format!("({}, {})", lit(m), lit(&self.fingerprints[m])))
                 .collect();
             conn.execute_batch(&format!(
                 "INSERT OR REPLACE INTO _state_models VALUES {}",
@@ -107,7 +103,7 @@ impl Book {
             let gens: Vec<String> = self
                 .generations
                 .iter()
-                .map(|(m, full)| format!("('{}', {}, 1)", m.replace('\'', "''"), *full as i64))
+                .map(|(m, full)| format!("({}, {}, 1)", lit(m), *full as i64))
                 .collect();
             conn.execute_batch(&format!(
                 "INSERT INTO _state_gen VALUES {} ON CONFLICT (model) DO UPDATE SET gen = _state_gen.gen + excluded.gen, ver = _state_gen.ver + 1",
@@ -195,9 +191,9 @@ impl State {
 
     /// The incremental tables hold `_arrival`; the SQL of the models reads them through a view without it.
     pub(super) fn hide_arrival(&self, conn: &Connection, name: &str) {
-        let db = self.db_name.replace('"', "\"\"");
+        let db = ident(&self.db_name);
         let _ = conn.execute_batch(&format!(
-            "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * EXCLUDE (_arrival) FROM \"{db}\".main.{name}"
+            "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * EXCLUDE (_arrival) FROM {db}.main.{name}"
         ));
     }
 
@@ -238,7 +234,7 @@ impl State {
             // Typed like the key: the flat column comes from a view that has it.
             conn.execute_batch(&format!(
                 "CREATE OR REPLACE TEMP TABLE {table} AS SELECT NULL::VARCHAR AS lot, {} AS k, NULL::BIGINT AS a FROM {typed} WHERE false",
-                keys::derive(col, &format!("\"{}\"", keys::source(col)))
+                keys::derive(col, &ident(keys::source(col)))
             ))?;
         }
         if !new.is_empty() {
@@ -251,11 +247,7 @@ impl State {
         let lots = if files.is_empty() {
             "NULL".to_string()
         } else {
-            files
-                .iter()
-                .map(|l| format!("'{}'", l.replace('\'', "''")))
-                .collect::<Vec<_>>()
-                .join(", ")
+            files.iter().map(|l| lit(l)).collect::<Vec<_>>().join(", ")
         };
         conn.execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE _keys_{col} AS SELECT DISTINCT k AS \"{col}\" FROM {table} WHERE lot IN ({lots});
@@ -330,11 +322,15 @@ fn lot_keys_query(riot: &Path, col: &str, files: &[&String]) -> String {
         .map(|(table, paths)| {
             let list = paths
                 .iter()
-                .map(|l| format!("'{}'", riot.join(l).display().to_string().replace('\'', "''")))
+                .map(|l| path(&riot.join(l)))
                 .collect::<Vec<_>>()
                 .join(", ");
             let lot = match table {
-                Some(t) => format!("'{t}' || substr(filename, {})", prefix + "riot_matches".len()),
+                Some(t) => format!(
+                    "{} || substr(filename, {})",
+                    lit(t),
+                    prefix + "riot_matches".len()
+                ),
                 None => format!("substr(filename, {prefix})"),
             };
             format!(
@@ -361,7 +357,7 @@ pub(super) fn keys_first_seen(conn: &Connection, key: &str, todo: &[&String]) ->
     let names: Vec<String> = todo
         .iter()
         .map(|l| l.rsplit('/').next().unwrap_or(l))
-        .map(|n| format!("'{}'", n.replace('\'', "''")))
+        .map(lit)
         .collect();
     if names.is_empty() || names.iter().any(|n| n.contains('+')) {
         return Ok(false);
@@ -396,15 +392,7 @@ fn key_filter(conn: &Connection, col: &str) -> Result<String> {
     let quoted = !keys::is_integer(col);
     let keys: Vec<String> = stmt
         .query_map([], |r| r.get::<_, String>(0))?
-        .map(|k| {
-            k.map(|k| {
-                if quoted {
-                    format!("'{}'", k.replace('\'', "''"))
-                } else {
-                    k
-                }
-            })
-        })
+        .map(|k| k.map(|k| if quoted { lit(&k) } else { k }))
         .collect::<Result<_, _>>()?;
     Ok(if keys.is_empty() {
         "IN (SELECT NULL WHERE false)".to_string()

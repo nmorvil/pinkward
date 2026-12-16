@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::runs::{player_chunks, player_range, Runs};
-use super::sql::{count, lit, score_sql, since, NOW};
+use super::sql::{count, score_sql, since, NOW};
 use super::state::exists;
+use crate::sql::lit;
 
 const PCM_ORDER: &str = "player_id, role, period_days, champion, metric";
 const PCG_ORDER: &str = "player_id, role, period_days, champion";
@@ -228,7 +229,7 @@ pub(super) fn aggregate(
             champions
                 .metrics
                 .iter()
-                .map(|m| format!("'{}'", lit(m)))
+                .map(|m| lit(m))
                 .collect::<Vec<_>>()
                 .join(", ")
         )

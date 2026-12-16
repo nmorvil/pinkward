@@ -4,6 +4,7 @@ use crate::{
     config::Config,
     db::Db,
     flatten::DEFS,
+    sql::path,
     transform::{list_lots, table_lots},
 };
 use anyhow::{bail, Context, Result};
@@ -41,10 +42,6 @@ fn parse(lot: &str) -> Option<LotName<'_>> {
             last: None,
         },
     })
-}
-
-fn quote(p: &Path) -> String {
-    format!("'{}'", p.display().to_string().replace('\'', "''"))
 }
 
 /// What `run` and `collect --watch` call after a pass. A lab that only collects is compacted too: the first transform
@@ -115,7 +112,7 @@ pub fn compact(cfg: &Config, db: &Db, per_file: usize) -> Result<()> {
                 let tmp = target.with_extension("parquet.tmp");
                 let files = run
                     .iter()
-                    .map(|l| quote(&riot.join(l)))
+                    .map(|l| path(&riot.join(l)))
                     .collect::<Vec<_>>()
                     .join(", ");
                 let order = if d.cluster.is_empty() {
@@ -126,7 +123,7 @@ pub fn compact(cfg: &Config, db: &Db, per_file: usize) -> Result<()> {
                 conn.execute_batch(&format!(
                     "COPY (SELECT * FROM read_parquet([{files}], union_by_name = true, hive_partitioning = false){order})
                      TO {} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 122880)",
-                    quote(&tmp)
+                    path(&tmp)
                 ))
                 .with_context(|| format!("merging {} lots of {}", run.len(), d.name))?;
                 std::fs::rename(&tmp, &target)?;

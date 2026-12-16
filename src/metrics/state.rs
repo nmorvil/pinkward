@@ -6,15 +6,8 @@ use duckdb::{params, Connection};
 use std::collections::BTreeMap;
 
 use super::model::{computed_sql, Grain, Metric};
-use super::sql::lit;
 use super::stage::Deps;
-
-pub(crate) fn hash_of<T: std::hash::Hash>(v: T) -> String {
-    use std::hash::Hasher;
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    v.hash(&mut h);
-    format!("{:016x}", h.finish())
-}
+use crate::{hash::hex, sql::lit};
 
 /// Key-value state of the stage (`_state_metrics`): what each metric was last computed from.
 pub(crate) fn state_table(conn: &Connection) -> Result<()> {
@@ -44,7 +37,7 @@ pub(crate) fn state_write_all(conn: &Connection, kv: &[(String, String)]) -> Res
     }
     let values: Vec<String> = kv
         .iter()
-        .map(|(k, v)| format!("('{}', '{}')", lit(k), lit(v)))
+        .map(|(k, v)| format!("({}, {})", lit(k), lit(v)))
         .collect();
     conn.execute_batch(&format!(
         "INSERT OR REPLACE INTO _state_metrics VALUES {}",
@@ -104,7 +97,7 @@ pub(super) fn metric_sig(
         .map(|(t, k)| (t, if follows(m, k) { get(t).0 } else { get(t).1 }))
         .chain(d.complete.iter().map(|t| (t, get(t).0)))
         .collect();
-    hash_of((computed_sql(&m.sql), &d.views, params, tables))
+    hex((computed_sql(&m.sql), &d.views, params, tables))
 }
 
 /// Can the metric compute the new rows of an incremental table keyed by `key` on its own: a match-grain metric

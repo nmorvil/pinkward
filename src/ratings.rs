@@ -4,7 +4,9 @@
 
 use crate::{
     db::Db,
+    hash::hex,
     metrics::{self, Direction, Grain, Metric, Run, PERCENTILE_SQL},
+    sql::lit,
     texts::Translations,
 };
 use anyhow::{bail, Context, Result};
@@ -188,10 +190,8 @@ pub fn build(db: &Db, ratings: &[Rating]) -> Result<()> {
 
 /// What the ratings are computed from: the rating files and the params.
 pub fn signature(ratings: &[Rating], params: &str) -> String {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    format!("{:?}", (ratings, params)).hash(&mut h);
-    format!("{:016x}", h.finish())
+    // Rating holds f64 weights, so no Hash: its Debug form is deterministic (fields and BTreeMaps ordered).
+    hex(format!("{:?}", (ratings, params)))
 }
 
 /// After the metrics stage (`stage`): `build` when the players were ranked again, or when the rating files or the
@@ -264,7 +264,7 @@ fn scores_sql(ratings: &[Rating], filter: &str) -> String {
         "SELECT player_id, role, period_days, [{}] FROM player_rating WHERE champion IS NULL{filter} GROUP BY player_id, role, period_days",
         names
             .iter()
-            .map(|n| format!("max(score) FILTER (WHERE rating = '{}')", n.replace('\'', "''")))
+            .map(|n| format!("max(score) FILTER (WHERE rating = {})", lit(n)))
             .collect::<Vec<_>>()
             .join(", ")
     )

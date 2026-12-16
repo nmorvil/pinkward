@@ -179,7 +179,7 @@ pub fn unknown_entries(
 
 /// Writes the categories for the API (`category_catalog`, `category_i18n`), only when they changed.
 pub fn write_categories(conn: &Connection, categories: &[Category]) -> Result<()> {
-    let sig = crate::metrics::hash_of(categories);
+    let sig = crate::hash::hex(categories);
     let state = crate::metrics::state_read(conn);
     let exist = crate::transform::table_exists(conn, "category_catalog")?
         && crate::transform::table_exists(conn, "category_i18n")?;

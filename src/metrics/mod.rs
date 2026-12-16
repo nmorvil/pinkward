@@ -26,7 +26,7 @@ pub use sql::{score_sql, since, PERCENTILE_SQL};
 #[cfg(test)]
 pub use stage::{build, build_rated};
 pub use stage::{build_stage, Deps, Run, Stage, StageOut, NO_SCORES};
-pub(crate) use state::{hash_of, state_read, state_table, state_write};
+pub(crate) use state::{state_read, state_table, state_write};
 
 #[cfg(test)]
 pub mod fixture;

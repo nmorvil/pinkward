@@ -18,7 +18,10 @@
 //! log_loss, brier, auc)` with a `train` row and, when there is a holdout, a `valid` row. Coefficients are on the
 //! original scale of the variables: `p = 1 / (1 + exp(-(intercept + sum(coefficient * feature))))`.
 
-use crate::metrics::parse_header;
+use crate::{
+    metrics::parse_header,
+    sql::{ident, lit},
+};
 use anyhow::{bail, Context, Result};
 use arrow::array::{Array, Float64Array};
 use duckdb::{params, Connection};
@@ -388,10 +391,6 @@ pub fn quality(model: &Logistic, x: &[f64], y: &[f64], p: usize) -> Quality {
     }
 }
 
-fn ident(s: &str) -> String {
-    format!("\"{}\"", s.replace('"', "\"\""))
-}
-
 /// Rows the model's SELECT returns.
 pub fn count_rows(conn: &Connection, sql: &str) -> Result<i64> {
     Ok(
@@ -421,7 +420,7 @@ const PILOT_GROUPS: f64 = 5000.0;
 impl GroupSample {
     /// Masks the tables to the keys whose hash is under `per_million` (in millionths), or shows them whole.
     fn mask(&self, conn: &Connection, per_million: Option<i64>) -> Result<()> {
-        let db = self.db.replace('"', "\"\"");
+        let db = ident(&self.db);
         for (name, arrival) in &self.tables {
             let cols = if *arrival {
                 "* EXCLUDE (_arrival)"
@@ -430,11 +429,11 @@ impl GroupSample {
             };
             let sql = match per_million {
                 Some(t) => format!(
-                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT {cols} FROM \"{db}\".main.{name} WHERE hash({}) % 1000000 < {t}",
+                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT {cols} FROM {db}.main.{name} WHERE hash({}) % 1000000 < {t}",
                     ident(&self.key)
                 ),
                 None if *arrival => format!(
-                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT {cols} FROM \"{db}\".main.{name}"
+                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT {cols} FROM {db}.main.{name}"
                 ),
                 None => format!("DROP VIEW IF EXISTS temp.main.{name}"),
             };
@@ -696,10 +695,9 @@ impl<'a> LowerLimit<'a> {
 
 impl Drop for LowerLimit<'_> {
     fn drop(&mut self) {
-        let _ = self.conn.execute_batch(&format!(
-            "SET memory_limit = '{}'",
-            self.before.replace('\'', "''")
-        ));
+        let _ = self
+            .conn
+            .execute_batch(&format!("SET memory_limit = {}", lit(&self.before)));
     }
 }
 
