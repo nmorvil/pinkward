@@ -26,8 +26,8 @@
   "devDependencies": {
     "@effect/vitest": "^4.2.1",
     "@types/node": "^24.19.1",
-    "dprint": "^0.50.0",
-    "playwright": "1.58.0",
+    "dprint": "^0.67.1",
+    "playwright": "1.66.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0",
     "vitest": "^5.1.2"
