@@ -22,7 +22,7 @@ import {
 
 const player = (over: Partial<ApiPlayer> = {}): ApiPlayer => ({
   puuid: "p1",
-  riot_id: "Tea#2299",
+  riot_id: "Clever Cricket#MOCK",
   main_role: "MIDDLE",
   tier: "DIAMOND",
   rank: "II",
@@ -68,7 +68,7 @@ const rating = (over: Partial<ApiRatingInfo> = {}): ApiRatingInfo => ({
 
 describe("derive", () => {
   it("splits a Riot ID at its last #", () => {
-    expect(splitId("Tea#2299")).toEqual({ name: "Tea", tag: "2299" })
+    expect(splitId("Clever Cricket#MOCK")).toEqual({ name: "Clever Cricket", tag: "MOCK" })
     expect(splitId("A#B#C")).toEqual({ name: "A#B", tag: "C" })
     expect(splitId("NoTag")).toEqual({ name: "NoTag", tag: "" })
   })
@@ -96,8 +96,8 @@ describe("derive", () => {
     const row = scoutRow(player({ champion_role: "JUNGLE", champion_rating: 64, champion_games: 9 }), true)
     expect(row).toMatchObject({
       id: "p1",
-      name: "Tea",
-      tag: "2299",
+      name: "Clever Cricket",
+      tag: "MOCK",
       role: "JUNGLE",
       tier: "DIAMOND",
       division: 2,

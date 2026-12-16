@@ -115,12 +115,12 @@ const measure = async (browser) => {
     await page.waitForSelector(SHEET)
     await page.locator(ACTIVE).getByRole("button", { name: "Compare", exact: true }).click()
     await page.waitForSelector(".ui-cmd")
-    await page.locator(".ui-cmd input").fill("meow")
+    await page.locator(".ui-cmd input").fill("Zany")
     await page.waitForSelector(".ui-cmd-row")
     r.openCompare.push(
       await timed(
         page,
-        "[...document.querySelectorAll('.ui-cmd-row')].find((e) => e.textContent.includes('meow#hzl')).click()",
+        "[...document.querySelectorAll('.ui-cmd-row')].find((e) => e.textContent.includes('Zany Whisker#MOCK')).click()",
         `${ACTIVE} .app-page.compare #radar`
       )
     )
@@ -128,7 +128,7 @@ const measure = async (browser) => {
     await page.keyboard.press("Escape")
     await page.keyboard.press("Control+k")
     await page.waitForSelector(".ui-cmd input")
-    for (const text of ["m", "me", "meo", "meow", "meo", "me", "m", "", "a", "ab"]) {
+    for (const text of ["Z", "Za", "Zan", "Zany", "Zan", "Za", "Z", "", "a", "ab"]) {
       r.paletteKey.push(
         await page.evaluate(async (text) => {
           const input = document.querySelector(".ui-cmd input")
@@ -188,8 +188,8 @@ const shoot = async (browser, width, height, mobile) => {
   await page.locator(ACTIVE).getByRole("button", { name: "Compare", exact: true }).click()
   await page.waitForSelector(".ui-cmd")
   await snap("palette")
-  await page.locator(".ui-cmd input").fill("meow")
-  await page.locator(".ui-cmd-row").filter({ hasText: "meow#hzl" }).click()
+  await page.locator(".ui-cmd input").fill("Zany")
+  await page.locator(".ui-cmd-row").filter({ hasText: "Zany Whisker#MOCK" }).click()
   await page.waitForSelector(`${ACTIVE} .app-page.compare #radar`)
   await snap("compare")
   await page.goto(`${base}#/watch`, { waitUntil: "load" })
