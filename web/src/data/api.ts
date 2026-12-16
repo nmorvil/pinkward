@@ -62,9 +62,18 @@ export interface PlayerQuery {
 /** What a GET answers: the body and its `ETag`, or nothing when the server says the kept answer still holds (304). */
 export type Answer = { readonly etag: string | null; readonly body: unknown } | undefined
 
+/** What a binary GET answers: the bytes, their `ETag` and the data version (`x-pinkward-data`). */
+export type BinaryAnswer = {
+  readonly etag: string | null
+  readonly version: string
+  readonly body: ArrayBuffer
+} | undefined
+
 export class Api extends Context.Service<Api, {
   /** GET `url` (an `/api/...` path); with `etag`, nothing when it still matches. */
   readonly get: (url: string, etag: string | null) => Effect.Effect<Answer, HttpError | NetworkError>
+  /** GET a binary answer (`/api/plane...`): the bytes are not parsed here. */
+  readonly getBuffer: (url: string, etag: string | null) => Effect.Effect<BinaryAnswer, HttpError | NetworkError>
   /** The champions' summary (Community Dragon's `champion-summary.json`, or the snapshot's). */
   readonly championSummary: Effect.Effect<unknown, HttpError | NetworkError>
 }>()("pinkward/Api") {}
@@ -97,9 +106,29 @@ const httpGet = (url: string, etag: string | null): Effect.Effect<Answer, HttpEr
     Effect.flatMap((a) => typeof a === "number" ? Effect.fail(new HttpError({ url, status: a })) : Effect.succeed(a))
   )
 
+/** One binary GET, cut when the fiber asking is interrupted; the browser's HTTP cache is bypassed like `httpGet`. */
+const httpGetBuffer = (url: string, etag: string | null): Effect.Effect<BinaryAnswer, HttpError | NetworkError> =>
+  Effect.tryPromise({
+    try: (signal) =>
+      fetch(url, { signal, cache: "no-store", ...(etag === null ? {} : { headers: { "If-None-Match": etag } }) })
+        .then(async (r): Promise<BinaryAnswer | number> => {
+          if (r.status === 304 && etag !== null) return undefined
+          if (!r.ok) return r.status
+          return {
+            etag: r.headers.get("etag"),
+            version: r.headers.get("x-pinkward-data") ?? "",
+            body: await r.arrayBuffer()
+          }
+        }),
+    catch: (e) => new NetworkError({ url, reason: e instanceof Error ? e.message : String(e) })
+  }).pipe(
+    Effect.flatMap((a) => typeof a === "number" ? Effect.fail(new HttpError({ url, status: a })) : Effect.succeed(a))
+  )
+
 /** The server's API. */
 export const ApiLive = Layer.succeed(Api, {
   get: httpGet,
+  getBuffer: httpGetBuffer,
   championSummary: Effect.map(httpGet(`${COMMUNITY_DRAGON}/champion-summary.json`, null), (a) => a?.body)
 })
 

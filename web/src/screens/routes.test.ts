@@ -4,8 +4,14 @@ import type { ApiRatingInfo } from "../data/api.ts"
 import {
   AppRoute,
   compareRoute,
+  DEFAULT_EXPLORE,
+  EXPLORE,
+  exploreOf,
+  exploreRoute,
   FRESH_TABLE,
   href,
+  metricOf,
+  metricRoute,
   namesTable,
   periodOf,
   playerRoute,
@@ -41,6 +47,8 @@ describe("routes", () => {
     expect(parse("#/player/abc-123")).toMatchObject({ _tag: "Player", params: { id: "abc-123" } })
     expect(parse("#/compare/a/b")).toMatchObject({ _tag: "Compare", params: { a: "a", b: "b" } })
     expect(parse("#/watch")._tag).toBe("Watch")
+    expect(parse("#/explore")._tag).toBe("Explore")
+    expect(parse("#/metric/gold_diff_15")).toMatchObject({ _tag: "Metric", params: { id: "gold_diff_15" } })
     expect(parse("#/kit")).toMatchObject({ _tag: "Page", params: { path: "kit" } })
     // Anything else shows the table.
     expect(parse("#/nothing-here")._tag).toBe("NotFound")
@@ -49,8 +57,40 @@ describe("routes", () => {
   it("writes them back as before", () => {
     expect(href(playerRoute("abc"))).toBe("#/player/abc")
     expect(href(compareRoute("a", "b"))).toBe("#/compare/a/b")
+    expect(href(metricRoute("gold_diff_15"))).toBe("#/metric/gold_diff_15")
     expect(href(AppRoute.Scouting())).toBe("#/")
+    expect(href(EXPLORE)).toBe("#/explore")
     expect(href(AppRoute.Watch())).toBe("#/watch")
+  })
+
+  it("reads and writes an Explore address, keeping only what differs from the defaults", () => {
+    const blank = parse("#/explore")
+    expect(blank._tag).toBe("Explore")
+    if (blank._tag !== "Explore") throw new Error("not explore")
+    expect(exploreOf(blank.search)).toEqual(DEFAULT_EXPLORE)
+    const custom = parse("#/explore?x=cs_per_min_10&y=kill_participation&role=jungle")
+    expect(custom._tag).toBe("Explore")
+    if (custom._tag !== "Explore") throw new Error("not explore")
+    expect(exploreOf(custom.search)).toEqual({ x: "cs_per_min_10", y: "kill_participation", role: "JUNGLE", tier: "" })
+    expect(href(exploreRoute({ ...DEFAULT_EXPLORE, role: "BOT" }))).toBe("#/explore?role=BOT")
+    expect(href(exploreRoute({ x: "cs_per_min_10", y: "kill_participation", role: "SUPPORT", tier: "" }))).toBe(
+      "#/explore?x=cs_per_min_10&y=kill_participation&role=SUPPORT"
+    )
+    expect(exploreOf({ role: "MIDDLE" }).role).toBe("MID")
+    expect(exploreOf({ role: "gone" }).role).toBe(DEFAULT_EXPLORE.role)
+    expect(href(exploreRoute({ ...DEFAULT_EXPLORE, tier: "MASTER" }))).toBe("#/explore?tier=MASTER")
+    const floor = parse("#/explore?tier=DIAMOND&role=ALL")
+    expect(floor._tag).toBe("Explore")
+    if (floor._tag === "Explore") expect(exploreOf(floor.search)).toMatchObject({ role: "ALL", tier: "DIAMOND" })
+  })
+
+  it("reads and writes the Metric role search", () => {
+    const route = parse("#/metric/gold_diff_15?role=JUNGLE")
+    expect(route._tag).toBe("Metric")
+    if (route._tag === "Metric") expect(metricOf(route.search)).toBe("JUNGLE")
+    expect(href(metricRoute("gold_diff_15"))).toBe("#/metric/gold_diff_15")
+    expect(href(metricRoute("gold_diff_15", "MID"))).toBe("#/metric/gold_diff_15")
+    expect(href(metricRoute("gold_diff_15", "JUNGLE"))).toBe("#/metric/gold_diff_15?role=JUNGLE")
   })
 
   it("reads a table from an address, as the old links wrote it", () => {

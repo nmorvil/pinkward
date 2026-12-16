@@ -13,6 +13,15 @@
 }
 .ui-mgrid-row:hover { background: var(--surface-1); }
 .ui-mgrid-label { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-mgrid-label-cell { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
+.ui-mgrid-link { color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-mgrid-link:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.ui-mgrid-more {
+  flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-sm);
+  color: var(--ink-3);
+}
+.ui-mgrid-more:hover { color: var(--ink); background: var(--hover); }
+.ui-mgrid-more:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ui-mgrid-value { text-align: right; font-size: var(--text-sm); white-space: nowrap; }
 .ui-mgrid-games { text-align: right; color: var(--ink-3); font-size: var(--text-xs); }
 .ui-mgrid .ui-pct .ui-ptrack.sm { width: 56px; }

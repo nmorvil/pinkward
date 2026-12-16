@@ -75,7 +75,7 @@ import {
 } from "../ui/index.ts"
 import { typed } from "../ui/typed.ts"
 import { RatingTiles } from "./rating.ts"
-import { href, playerRoute } from "./routes.ts"
+import { href, metricRoute, playerRoute } from "./routes.ts"
 
 const Msg = UiSchema.TaggedEnum({
   LoadedDetail: { key: Schema.String, detail: ApiPlayerDetail },
@@ -398,6 +398,7 @@ const AllMetrics = (
             key: e.m.metric,
             label: shortOf(e.m),
             title: `${e.m.label}: ${e.m.description}`,
+            href: href(metricRoute(e.m.metric)),
             detail: { name: e.m.label, description: e.m.description },
             value: valueText(e.s.avg_value, e.m.unit),
             pct: e.pct,

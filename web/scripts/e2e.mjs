@@ -2,7 +2,7 @@
 // Serves `web/dist`, walks the main journeys at 1440 and 390 px, and fails on any console error or horizontal overflow.
 // `cd web && npm run e2e` .
 import assert from "node:assert/strict"
-import { createReadStream, existsSync, statSync } from "node:fs"
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs"
 import { createServer } from "node:http"
 import { extname, join, normalize } from "node:path"
 import { chromium } from "playwright"
@@ -123,6 +123,43 @@ const waitPlayer = (page) =>
     timeout: 20000
   })
 
+const waitExplore = async (page) => {
+  await page.waitForSelector(".app-main > .app-body:not(.parked) .app-page.explore .ui-pointcloud canvas", {
+    timeout: 20000
+  })
+  await until(
+    page,
+    async () => {
+      const draws = await active(page).locator(".ui-pointcloud").getAttribute("data-draws")
+      return draws !== null && Number(draws) > 0
+    },
+    "explore canvas drawn"
+  )
+}
+
+const waitMetric = (page) =>
+  page.waitForSelector(".app-main > .app-body:not(.parked) .app-page.metric .ui-chart-svg.histogram", {
+    timeout: 20000
+  })
+
+const snapshot = JSON.parse(readFileSync(join(process.cwd(), "src/mock/players.json"), "utf8"))
+const KNOWN_PLAYER = snapshot.players.find((p) =>
+  p.percentiles.gold_diff_15 !== undefined && p.percentiles.fight_damage_per_min !== undefined
+)
+
+/** The viewport position of a player's point in the Explore canvas (the default full 0..100 view). */
+const pointPosition = async (page, xPct, yPct) => {
+  const host = active(page).locator(".ui-pointcloud")
+  const box = await host.boundingBox()
+  const plot = (await host.getAttribute("data-plot")).split(",").map(Number)
+  assert.equal(plot.length, 4, "explore plot box")
+  const [left, top, w, h] = plot
+  return {
+    x: box.x + left + (xPct * 10 / 1000) * w,
+    y: box.y + top + (1 - yPct * 10 / 1000) * h
+  }
+}
+
 const waitWatchRow = (page) =>
   until(page, async () => (await active(page).locator(".ui-dt-row").count()) > 0, "watchlist rows")
 
@@ -236,8 +273,8 @@ const runDesktop = async (browser) => {
     await active(page).locator(".ui-dt-row .ui-player-name").first().click()
     await until(page, async () => hashOf(page).startsWith("#/player/"), "player route")
     await waitPlayer(page)
-    // A metric's line opens its card (full name and description); Escape closes it.
-    await active(page).locator(".ui-mgrid button.ui-mgrid-row").first().click()
+    // A metric's name links to its page; the info button opens its card (full name and description); Escape closes it.
+    await active(page).locator(".ui-mgrid .ui-mgrid-more").first().click()
     await until(page, async () => (await page.locator(".ui-mgrid-pop:popover-open").count()) === 1, "metric card open")
     await page.keyboard.press("Escape")
     await until(
@@ -338,6 +375,95 @@ const runDesktop = async (browser) => {
       "back to 30 days"
     )
 
+    // Explore: every player as a canvas point cloud, counter, hover tooltip at a known point, click opens the sheet,
+    // role and axes in the address, one footer.
+    await page.goto(`${base}#/explore`, { waitUntil: "load" })
+    await waitExplore(page)
+    assert.equal((await active(page).locator("h1").innerText()).trim(), "Explore")
+    assert.equal(await active(page).locator(".ui-pointcloud canvas").count(), 1, "explore canvas")
+    await until(
+      page,
+      async () => (await active(page).locator(".explore-count").innerText()).includes("120,000 players"),
+      "explore counter"
+    )
+    const ranked = active(page).locator(".app-page.explore .ui-panel .ui-list tbody tr")
+    await until(page, async () => (await ranked.count()) > 0, "explore top-right list")
+    await checkNoOverflow(page, "explore 1440")
+    assert.equal(await page.locator(".app-legal:visible").count(), 1, "one footer on explore")
+    const knownPos = await pointPosition(
+      page,
+      KNOWN_PLAYER.percentiles.gold_diff_15,
+      KNOWN_PLAYER.percentiles.fight_damage_per_min
+    )
+    await page.mouse.move(knownPos.x, knownPos.y)
+    await until(
+      page,
+      async () => {
+        const tip = active(page).locator(".ui-pointcloud-tip")
+        return (await tip.isVisible()) && (await tip.innerText()).includes(KNOWN_PLAYER.riot_id)
+      },
+      "explore tooltip"
+    )
+    const tip = await active(page).locator(".ui-pointcloud-tip").innerText()
+    assert.ok(
+      tip.includes("#MOCK") && tip.includes("Gold diff at 15") && tip.includes("Damage per minute"),
+      `explore tooltip ${tip}`
+    )
+    await page.mouse.click(knownPos.x, knownPos.y)
+    await until(page, async () => hashOf(page).startsWith("#/player/"), "player route from explore")
+    await waitPlayer(page)
+    await page.goto(`${base}#/explore?role=BOT`, { waitUntil: "load" })
+    await waitExplore(page)
+    await until(
+      page,
+      async () =>
+        (await active(page).getByRole("radio", { name: "Bot", exact: true }).getAttribute("aria-checked")) === "true",
+      "explore role from the address"
+    )
+    await active(page).getByRole("button", { name: /X axis:/ }).click()
+    await page.locator(".ui-menu:visible").getByText("CS per minute at 10", { exact: true }).click()
+    await addressMatches(page, /x=cs_per_min_10/)
+    await waitExplore(page)
+    await checkNoOverflow(page, "explore role 1440")
+    // The brush toggle is available for touch and the list rows open the sheet too.
+    await active(page).getByRole("button", { name: "Select area" }).click()
+    await until(
+      page,
+      async () =>
+        (await active(page).getByRole("button", { name: "Select area" }).getAttribute("aria-pressed")) === "true",
+      "brush toggle"
+    )
+
+    // Metric: catalog entry, role histograms, top and bottom lists, role in the address, one footer.
+    await page.goto(`${base}#/metric/gold_diff_15`, { waitUntil: "load" })
+    await waitMetric(page)
+    const metricPage = active(page).locator(".app-page.metric")
+    assert.equal((await metricPage.locator("h1").innerText()).trim(), "Gold diff at 15")
+    assert.equal(await metricPage.locator(".ui-chart-svg.histogram").count(), 5, "metric role histograms")
+    assert.ok(await metricPage.locator(".ui-list").count() >= 2, "metric top and bottom lists")
+    await checkNoOverflow(page, "metric 1440")
+    assert.equal(await page.locator(".app-legal:visible").count(), 1, "one footer on metric")
+    assert.equal(await page.locator(".ui-sidebar a[href^=\"#/metric\"]").count(), 0, "no Metric in the navigation")
+    await metricPage.getByRole("radio", { name: "Jungle", exact: true }).click()
+    await until(
+      page,
+      async () =>
+        (await metricPage.getByRole("radio", { name: "Jungle", exact: true }).getAttribute("aria-checked")) === "true",
+      "metric role"
+    )
+    await addressMatches(page, /role=JUNGLE/)
+    await until(page, async () => (await metricPage.locator(".ui-list tbody tr").count()) > 0, "metric role lists")
+    await metricPage.locator(".ui-list tbody tr").first().click()
+    await until(page, async () => hashOf(page).startsWith("#/player/"), "player route from metric")
+    await waitPlayer(page)
+    const metricLink = active(page).locator(".ui-mgrid .ui-mgrid-link").first()
+    await metricLink.waitFor({ state: "visible", timeout: 10000 })
+    const metricHref = await metricLink.getAttribute("href")
+    assert.ok(metricHref?.startsWith("#/metric/"), `player metric link ${metricHref}`)
+    await metricLink.click()
+    await until(page, async () => hashOf(page).startsWith("#/metric/"), "metric route from player")
+    await waitMetric(page)
+
     // The component showcase is development only: in this build, `#/kit` is an unknown address (the table).
     await page.goto(`${base}#/kit`, { waitUntil: "load" })
     await waitScouting(page)
@@ -410,6 +536,15 @@ const runMobile = async (browser) => {
       "mobile watchlist shows the watched player"
     )
     await checkNoOverflow(page, "watch 390")
+
+    // The two views fit a phone too: the brush toggle is there for touch.
+    await page.goto(`${base}#/explore`, { waitUntil: "load" })
+    await waitExplore(page)
+    await active(page).getByRole("button", { name: "Select area" }).click()
+    await checkNoOverflow(page, "explore 390")
+    await page.goto(`${base}#/metric/gold_diff_15`, { waitUntil: "load" })
+    await waitMetric(page)
+    await checkNoOverflow(page, "metric 390")
 
     assert.deepEqual(errors, [], `console errors: ${errors.join(" | ")}`)
   } finally {

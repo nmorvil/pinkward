@@ -6,6 +6,8 @@ import { Route } from "@effect/ui"
 import { Schema } from "effect"
 import { type ApiRatingInfo, PERIODS } from "../data/api.ts"
 import { defaultRating } from "../data/derive.ts"
+import { PLANE_TIERS } from "../data/plane.ts"
+import type { Role } from "../ui/Lol.ts"
 import { PAGES } from "./pages.ts"
 
 const Param = Schema.optional(Schema.String)
@@ -26,13 +28,23 @@ const ScoutingSearch = {
   watch: Param
 }
 
+/** The axes, role and tier floor of the Explore scatter, as written in the address. */
+const ExploreSearch = {
+  x: Param,
+  y: Param,
+  role: Param,
+  tier: Param
+}
+
 /** A page of `pages.ts`: a path no other route takes falls through to `NotFound`. */
 const PagePath = PAGES.length === 0 ? Schema.Never : Schema.Literals(PAGES.map((p) => p.path))
 
 export const AppRoute = Route.union({
   Scouting: Route.make("/", { search: ScoutingSearch }),
+  Explore: Route.make("/explore", { search: ExploreSearch }),
   Player: Route.make("/player/:id", { params: { id: Schema.String } }),
   Compare: Route.make("/compare/:a/:b", { params: { a: Schema.String, b: Schema.String } }),
+  Metric: Route.make("/metric/:id", { params: { id: Schema.String }, search: { role: Param } }),
   Watch: Route.make("/watch"),
   Page: Route.make("/:path", { params: { path: PagePath } }),
   /** Anything else shows the scouting table. */
@@ -40,11 +52,81 @@ export const AppRoute = Route.union({
 })
 export type AppRoute = typeof AppRoute.Type
 export type Search = Extract<AppRoute, { readonly _tag: "Scouting" }>["search"]
+export type ExploreSearch = Extract<AppRoute, { readonly _tag: "Explore" }>["search"]
+export type MetricSearch = Extract<AppRoute, { readonly _tag: "Metric" }>["search"]
 
 export const SCOUTING = AppRoute.Scouting()
+export const EXPLORE = AppRoute.Explore({ search: {} })
 export const WATCH = AppRoute.Watch()
 export const playerRoute = (id: string) => AppRoute.Player({ params: { id } })
 export const compareRoute = (a: string, b: string) => AppRoute.Compare({ params: { a, b } })
+export const DEFAULT_METRIC_ROLE: Role = "MID"
+
+export const metricRoute = (id: string, role?: Role) =>
+  AppRoute.Metric({
+    params: { id },
+    search: role === undefined || role === DEFAULT_METRIC_ROLE ? {} : { role }
+  })
+
+export type ExploreRole = "ALL" | Role
+export type TierFloor = "" | (typeof PLANE_TIERS)[number]
+
+/** What the Explore scatter shows: two metrics, a role (or every role) and a minimum rank. */
+export interface Explore {
+  readonly x: string
+  readonly y: string
+  readonly role: ExploreRole
+  readonly tier: TierFloor
+}
+
+export const DEFAULT_EXPLORE: Explore = { x: "gold_diff_15", y: "fight_damage_per_min", role: "ALL", tier: "" }
+/** The metric the navigation opens: the scatter's default x. */
+export const DEFAULT_METRIC = DEFAULT_EXPLORE.x
+
+const ROLE_PARAM: Readonly<Record<string, Role>> = {
+  TOP: "TOP",
+  JUNGLE: "JUNGLE",
+  MID: "MID",
+  MIDDLE: "MID",
+  BOT: "BOT",
+  BOTTOM: "BOT",
+  SUPPORT: "SUPPORT",
+  UTILITY: "SUPPORT"
+}
+
+const roleParam = (raw: string | undefined): ExploreRole => {
+  const value = (raw ?? "").toUpperCase()
+  return value === "" || value === "ALL" ? "ALL" : ROLE_PARAM[value] ?? "ALL"
+}
+
+const tierParam = (raw: string | undefined): TierFloor => {
+  const value = (raw ?? "").toUpperCase()
+  return (PLANE_TIERS as ReadonlyArray<string>).includes(value) ? value as TierFloor : ""
+}
+
+export const exploreOf = (search: ExploreSearch): Explore => ({
+  x: search.x === undefined || search.x === "" ? DEFAULT_EXPLORE.x : search.x,
+  y: search.y === undefined || search.y === "" ? DEFAULT_EXPLORE.y : search.y,
+  role: roleParam(search.role),
+  tier: tierParam(search.tier)
+})
+
+/** The address of an Explore scatter: only what differs from the defaults. */
+export const exploreRoute = (e: Explore) =>
+  AppRoute.Explore({
+    search: {
+      x: e.x === DEFAULT_EXPLORE.x ? undefined : e.x,
+      y: e.y === DEFAULT_EXPLORE.y ? undefined : e.y,
+      role: e.role === DEFAULT_EXPLORE.role ? undefined : e.role,
+      tier: e.tier === DEFAULT_EXPLORE.tier ? undefined : e.tier
+    }
+  })
+
+/** The role of the Metric page, from its search. */
+export const metricOf = (search: MetricSearch): Role => {
+  const role = ROLE_PARAM[(search.role ?? "").toUpperCase()]
+  return role === undefined ? DEFAULT_METRIC_ROLE : role
+}
 export const href = (route: AppRoute) => AppRoute.print(route)
 
 /** A sheet or a comparison: the screens kept drawn, hidden, behind the table (see `App.ts`). */

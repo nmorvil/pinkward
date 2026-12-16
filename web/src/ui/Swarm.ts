@@ -39,6 +39,8 @@ export interface SwarmOptions {
   readonly decimals?: number
   /** A given value for the dashed line; otherwise the median of the points. */
   readonly median?: number
+  /** A fixed x domain (0 to 100 for percentiles); otherwise the points' extent with a little margin. */
+  readonly domain?: readonly [number, number]
   /** How to draw a player: `(h, at, datum, state) => element`. Default `InitialMark`; or `DotMark`, `ChampionMark`. */
   readonly mark?: Mark<SwarmPoint>
 }
@@ -96,8 +98,10 @@ const geometry = (o: SwarmOptions) => {
   const mark = o.mark ?? InitialMark
   const r = tok("--chart-mark-r")
   const values = o.points.map((p) => p.value)
-  const span = Math.max(...values) - Math.min(...values) || 1
-  const x = linear([Math.min(...values) - span * 0.04, Math.max(...values) + span * 0.04], [pad, W - pad])
+  const lo = values.length === 0 ? 0 : Math.min(...values)
+  const hi = values.length === 0 ? 100 : Math.max(...values)
+  const span = hi - lo || 1
+  const x = linear(o.domain ?? [lo - span * 0.04, hi + span * 0.04], [pad, W - pad])
   const placed = place(o.points, x, r)
   const named = placed.filter((p) => o.points[p.i]!.highlight === true).sort((a, b) => a.x - b.x)
   const levels = stackLevels(named.map((p) => ({ x: p.x, text: o.points[p.i]!.label })))

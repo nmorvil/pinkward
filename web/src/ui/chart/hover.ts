@@ -44,20 +44,28 @@ const Props = Schema.Struct({
   className: Schema.optional(Schema.String),
   legend: Schema.optional(Schema.Any)
 })
-const Msg = UiSchema.TaggedEnum({ EnteredMark: { index: Schema.Number }, LeftMark: {}, PressedBackground: {} })
+const Msg = UiSchema.TaggedEnum({
+  EnteredMark: { index: Schema.Number },
+  LeftMark: {},
+  PressedBackground: {},
+  Picked: { index: Schema.Number }
+})
+const Events = UiSchema.TaggedEnum({ Picked: { index: Schema.Number } })
 
 const Base = Html.component({
   name: "ChartFigure",
   props: Props,
   model: Schema.Struct({ active: Schema.Number }),
   message: Msg,
+  events: Events,
   restore: () => ({ active: -1 })
 }).make({
   init: () => ({ active: -1 }),
   update: {
     EnteredMark: ($, { index }) => ($.model.active === index ? $.model : $.evolve({ active: index })),
     LeftMark: ($) => ($.model.active === -1 ? $.model : $.evolve({ active: -1 })),
-    PressedBackground: ($) => ($.model.active === -1 ? $.model : $.evolve({ active: -1 }))
+    PressedBackground: ($) => ($.model.active === -1 ? $.model : $.evolve({ active: -1 })),
+    Picked: ($, { index }) => $.emit(Events.Picked({ index }))
   },
   view: (h, model) => {
     const p = h.props
@@ -72,11 +80,11 @@ const Base = Html.component({
       bind: ((el: any, index: number) =>
         el.on("mouseenter", () =>
           Msg.EnteredMark({ index })).on("mouseleave", () => Msg.LeftMark()).on("pointerdown", () =>
-            Msg.EnteredMark({ index }))) as HoverApi["bind"],
+            Msg.EnteredMark({ index })).on("click", () =>
+            Msg.Picked({ index }))) as HoverApi["bind"],
       // oxlint-disable-next-line typescript/no-explicit-any
       root: ((el: any) =>
-        el.on("pointerdown", () =>
-          Msg.PressedBackground())) as HoverApi["root"]
+        el.on("pointerdown", () => Msg.PressedBackground())) as HoverApi["root"]
     }
     const tip: Tip | undefined = model.active >= 0 ? (p.tip as (i: number) => Tip | undefined)(model.active) : undefined
     return h.figure.class(
@@ -119,6 +127,7 @@ export const ChartFigure = <M>(h: Html.H<M>, o: {
   readonly caption?: string
   readonly scroll?: boolean
   readonly className?: string
+  readonly onPick?: (index: number) => M
   /** The content placed under the drawing (a legend): `(h) => node`. */
   // oxlint-disable-next-line typescript/no-explicit-any
   readonly legend?: (h: Html.H<any>) => unknown
@@ -134,5 +143,6 @@ export const ChartFigure = <M>(h: Html.H<M>, o: {
       ...(o.scroll === undefined ? {} : { scroll: o.scroll }),
       ...(o.className === undefined ? {} : { className: o.className }),
       ...(o.legend === undefined ? {} : { legend: o.legend })
-    }
+    },
+    onEmit: { Picked: ({ index }: { index: number }) => o.onPick?.(index) }
   } as never)

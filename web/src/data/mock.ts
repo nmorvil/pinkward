@@ -247,6 +247,251 @@ const ladderOf = (r: Pick<ApiRankPoint, "tier" | "rank" | "league_points">) => {
   return base + division + r.league_points
 }
 
+// ---- The player plane (binary columns, 120,000 synthetic players) ---------------------------------
+// Deterministic and typed-array only: no object per player, so the whole plane is ready in a few tens of ms.
+// The 20 snapshot players come first (ids 1..20), so hovering them shows their real mock name and clicking any
+// player opens one of the snapshot sheets (the fake puuid route maps the other ids onto them).
+
+const PLANE_N = 120000
+const PLANE_VERSION = "mock-plane-1"
+const MOCK_PERIOD = "30"
+const ROLE_CODES: Readonly<Record<string, number>> = { TOP: 0, JUNGLE: 1, MIDDLE: 2, BOTTOM: 3, UTILITY: 4 }
+const TIER_CODES: Readonly<Record<string, number>> = {
+  IRON: 0,
+  BRONZE: 1,
+  SILVER: 2,
+  GOLD: 3,
+  PLATINUM: 4,
+  EMERALD: 5,
+  DIAMOND: 6,
+  MASTER: 7,
+  GRANDMASTER: 8,
+  CHALLENGER: 9
+}
+const ADJECTIVES =
+  "Swift Calm Bold Keen Bright Dark Deep Fierce Gentle Golden Hidden Ivory Jade Lucky Mellow Noble Proud Quiet Rapid Silver Solar Stormy Tiny Vivid Wild Zany Amber Azure Brave Copper Crimson Dusty Easy Frosty Grassy Hazy Iron Jolly Kind Lunar Misty Neon Opal Pale Regal Rustic Sage Tidy Umber Velvet Warm Yellow Zesty"
+    .split(" ")
+const NOUNS =
+  "Acorn Beacon Breeze Cinder Cricket Daisy Dune Ember Falcon Fern Flint Fox Garden Gnome Harbor Hazel Kettle Lark Lantern Leaf Meadow Moon Moss Otter Pebble Pine Prism Quail Raven Reed Ridge Robin Sage Shadow Shell Sparrow Starling Stone Thistle Tiger Topaz Vale Whisker Willow Wren"
+    .split(" ")
+const TIER_WEIGHTS = [50, 100, 150, 180, 160, 140, 110, 55, 12, 3] as const
+
+const hashString = (s: string) => {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+  return h >>> 0
+}
+
+const mix32 = (x: number) => {
+  x = Math.imul(x ^ (x >>> 16), 0x7feb352d)
+  x = Math.imul(x ^ (x >>> 15), 0x846ca68b)
+  return (x ^ (x >>> 16)) >>> 0
+}
+
+const clampTenths = (v: number) => Math.min(1000, Math.max(0, Math.round(v)))
+const clampU16 = (v: number) => Math.min(65535, Math.max(0, Math.round(v)))
+let logistic: Uint16Array | null = null
+/** `1000 / (1 + exp(-score))` at 0.001 score resolution, so a column does no exp per player. */
+const logisticTable = () => {
+  if (logistic !== null) return logistic
+  logistic = new Uint16Array(24001)
+  for (let i = 0; i < logistic.length; i++) {
+    const score = i / 1000 - 12
+    logistic[i] = clampTenths(1000 / (1 + Math.exp(-score)))
+  }
+  return logistic
+}
+const encode = (s: string) => new TextEncoder().encode(s)
+const snapshotPromise = () => read<PlayersPage>("players").then((p) => p.players)
+
+interface MockPlane {
+  readonly roster: ArrayBuffer
+  readonly names: () => ArrayBuffer
+  readonly column: (metric: string) => ArrayBuffer
+  readonly metrics: ReadonlySet<string>
+}
+
+const planeCache = new Map<number, Promise<MockPlane>>()
+
+const buildPlane = async (periodDays: number): Promise<MockPlane> => {
+  const snapshots = await snapshotPromise()
+  const metrics = await read<ReadonlyArray<ApiMetric>>("metrics")
+  const metricNames = new Set(metrics.map((m) => m.metric))
+  const n = PLANE_N
+  const snapCount = Math.min(snapshots.length, n)
+  let rng = 0x5eed1234
+  const next = () => {
+    rng = (rng + 0x6d2b79f5) | 0
+    let t = Math.imul(rng ^ (rng >>> 15), 1 | rng)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return (t ^ (t >>> 14)) >>> 0
+  }
+
+  const rosterBuf = new ArrayBuffer(16 + 11 * n)
+  new Uint8Array(rosterBuf, 0, 4).set([0x50, 0x57, 0x50, 0x31]) // PWP1
+  const dv = new DataView(rosterBuf)
+  dv.setUint32(4, n, true)
+  dv.setUint32(8, periodDays, true)
+  dv.setUint32(12, 0, true)
+  const ids = new Uint32Array(rosterBuf, 16, n)
+  const lp = new Uint16Array(rosterBuf, 16 + 4 * n, n)
+  const games = new Uint16Array(rosterBuf, 16 + 6 * n, n)
+  const role = new Uint8Array(rosterBuf, 16 + 8 * n, n)
+  const tier = new Uint8Array(rosterBuf, 16 + 9 * n, n)
+  const flags = new Uint8Array(rosterBuf, 16 + 10 * n, n)
+  const skills = new Float32Array(n)
+
+  const tierRoll = new Uint8Array(1000)
+  let at = 0
+  let cumulative = 0
+  for (let t = 0; t < TIER_WEIGHTS.length; t++) {
+    cumulative += TIER_WEIGHTS[t]!
+    for (; at < cumulative; at++) tierRoll[at] = t
+  }
+  tierRoll.fill(255, at)
+  for (let i = 0; i < n; i++) {
+    ids[i] = i + 1
+    if (i < snapCount) {
+      const p = snapshots[i]!
+      role[i] = p.main_role === null ? 255 : ROLE_CODES[p.main_role] ?? 255
+      tier[i] = p.tier === null ? 255 : TIER_CODES[p.tier] ?? 255
+      lp[i] = clampU16(p.league_points ?? 0)
+      games[i] = clampU16(p.games)
+      flags[i] = p.tracked ? 1 : 0
+      continue
+    }
+    role[i] = (i - snapCount) % 5
+    const a = next()
+    const b = next()
+    const c = next()
+    const u1 = (a & 0xffff) / 65536
+    const u2 = (a >>> 16) / 65536
+    skills[i] = (u1 + u2 - 1) * 2.4495
+    const t = tierRoll[((b & 0xffff) * 1000 / 65536) | 0]!
+    tier[i] = t
+    const frac = (b >>> 16) / 65536
+    lp[i] = t === 255
+      ? 0
+      : t >= 7
+      ? clampU16(frac * (t === 9 ? 1400 : t === 8 ? 1100 : 700))
+      : (frac * 100) | 0
+    const gf = c / 4294967296
+    games[i] = 1 + ((gf * gf * 420) | 0)
+    flags[i] = 0
+  }
+
+  const column = (metric: string): ArrayBuffer => {
+    const buf = new ArrayBuffer(16 + 2 * n)
+    new Uint8Array(buf, 0, 4).set([0x50, 0x57, 0x4d, 0x31]) // PWM1
+    const header = new DataView(buf)
+    header.setUint32(4, n, true)
+    header.setUint32(8, periodDays, true)
+    header.setUint32(12, 0, true)
+    const values = new Uint16Array(buf, 16, n)
+    for (let i = 0; i < snapCount; i++) {
+      const v = snapshots[i]!.percentiles[metric]
+      values[i] = v === undefined ? 65535 : clampTenths(v * 10)
+    }
+    const metricSeed = hashString(metric)
+    const seed2 = mix32(metricSeed ^ 0x9e3779b9)
+    const table = logisticTable()
+    for (let i = snapCount; i < n; i++) {
+      const h1 = mix32(metricSeed ^ Math.imul(i, 0x9e3779b1))
+      const h2 = mix32(seed2 ^ Math.imul(i + 1, 0x85ebca6b))
+      const u1 = (h1 & 0xffff) / 65536
+      const u2 = (h1 >>> 16) / 65536
+      const u3 = (h2 & 0xffff) / 65536
+      const noise = (u1 + u2 + u3 - 1.5) * 2
+      const score = 0.9 * skills[i]! + 0.55 * noise
+      const at = score <= -12 ? 0 : score >= 12 ? table.length - 1 : ((score + 12) * 1000) | 0
+      const u4 = (h2 >>> 16) / 65536
+      values[i] = u4 < 0.02 ? 65535 : table[at]!
+    }
+    return buf
+  }
+
+  const names = (): ArrayBuffer => {
+    const maxName = 64
+    const scratch = new Uint8Array(n * maxName)
+    const offsets = new Uint32Array(n + 1)
+    const adj = ADJECTIVES.map(encode)
+    const noun = NOUNS.map(encode)
+    const tag = encode("#MOCK")
+    let pos = 0
+    for (let i = 0; i < n; i++) {
+      offsets[i] = pos
+      if (i < snapCount) {
+        const bytes = encode(snapshots[i]!.riot_id)
+        scratch.set(bytes, pos)
+        pos += bytes.length
+        continue
+      }
+      const j = i - snapCount
+      const a = adj[j % adj.length]!
+      const b = noun[Math.floor(j / adj.length) % noun.length]!
+      scratch.set(a, pos)
+      pos += a.length
+      scratch[pos++] = 32
+      scratch.set(b, pos)
+      pos += b.length
+      scratch.set(tag, pos)
+      pos += tag.length
+    }
+    offsets[n] = pos
+    const buf = new ArrayBuffer(16 + 4 * (n + 1) + pos)
+    new Uint8Array(buf, 0, 4).set([0x50, 0x57, 0x4e, 0x31]) // PWN1
+    const header = new DataView(buf)
+    header.setUint32(4, n, true)
+    header.setUint32(8, periodDays, true)
+    header.setUint32(12, pos, true)
+    new Uint32Array(buf, 16, n + 1).set(offsets)
+    new Uint8Array(buf, 16 + 4 * (n + 1), pos).set(scratch.subarray(0, pos))
+    return buf
+  }
+
+  const columns = new Map<string, ArrayBuffer>()
+  return {
+    roster: rosterBuf,
+    names,
+    column: (metric) => {
+      let hit = columns.get(metric)
+      if (hit === undefined) {
+        hit = column(metric)
+        columns.set(metric, hit)
+      }
+      return hit
+    },
+    metrics: metricNames
+  }
+}
+
+const mockPlane = (period: string) => {
+  const days = Number(period) || Number(MOCK_PERIOD)
+  let promise = planeCache.get(days)
+  if (promise === undefined) {
+    promise = buildPlane(days)
+    planeCache.set(days, promise)
+  }
+  return promise
+}
+
+/** The binary plane routes, answering typed column buffers and their data version. */
+export const mockBinary = async (
+  path: string
+): Promise<{ readonly version: string; readonly body: ArrayBuffer }> => {
+  const [route = "", search = ""] = path.split("?")
+  const q = new URLSearchParams(search)
+  const plane = await mockPlane(q.get("period") ?? MOCK_PERIOD)
+  if (route === "/api/plane") return { version: PLANE_VERSION, body: plane.roster }
+  if (route === "/api/plane/metric") {
+    const metric = q.get("metric") ?? ""
+    if (!plane.metrics.has(metric)) throw new HttpError({ url: path, status: 404 })
+    return { version: PLANE_VERSION, body: plane.column(metric) }
+  }
+  if (route === "/api/plane/names") return { version: PLANE_VERSION, body: plane.names() }
+  throw new HttpError({ url: path, status: 404 })
+}
+
 /** `/api/players?…`, `/api/metrics`, `/api/categories`, `/api/players/{puuid}[/champions|duos|rank-history]?…`. */
 export const mockFetch = async (path: string): Promise<unknown> => {
   const [route = "", search = ""] = path.split("?")
@@ -257,6 +502,14 @@ export const mockFetch = async (path: string): Promise<unknown> => {
   if (parts[0] === "ratings") return read("ratings")
   if (parts[0] === "champion-list") return read("champion-list")
   if (parts[0] === "champions") return championsPlayed(q)
+  if (parts[0] === "plane") {
+    if (parts[1] !== "puuid" || parts[2] === undefined) throw new HttpError({ url: path, status: 404 })
+    const id = Number(parts[2])
+    if (!Number.isInteger(id) || id < 1 || id > PLANE_N) throw new HttpError({ url: path, status: 404 })
+    const snapshots = await snapshotPromise()
+    const index = id <= snapshots.length ? id - 1 : (id - snapshots.length - 1) % snapshots.length
+    return { puuid: snapshots[index]!.puuid }
+  }
   if (parts[0] !== "players") throw new HttpError({ url: path, status: 404 })
   if (parts.length === 1) return playersPage(q)
   const puuid = decodeURIComponent(parts[1]!)
@@ -270,8 +523,8 @@ export const mockFetch = async (path: string): Promise<unknown> => {
 /** Every answer carries this ETag: the snapshot never changes, so a kept answer is the answer (a 304). */
 const ETAG = "mock"
 
-const answer = (url: string, read: () => Promise<unknown>) =>
-  Effect.tryPromise({
+const answer = <A>(url: string, read: () => Promise<A>) =>
+  Effect.tryPromise<A, HttpError>({
     try: read,
     catch: (e) =>
       e instanceof HttpError ? new HttpError({ url, status: e.status }) : new HttpError({ url, status: 500 })
@@ -283,5 +536,9 @@ export const ApiMock = Layer.succeed(Api, {
     etag === ETAG
       ? Effect.succeed(undefined)
       : Effect.map(answer(url, () => mockFetch(url)), (body) => ({ etag: ETAG, body })),
+  getBuffer: (url, etag) =>
+    etag === ETAG
+      ? Effect.succeed(undefined)
+      : Effect.map(answer(url, () => mockBinary(url)), (a) => ({ etag: ETAG, version: a.version, body: a.body })),
   championSummary: answer("/api/champion-list", () => read("champion-list"))
 })

@@ -25,6 +25,7 @@ const fake = (answer: (url: string, etag: string | null) => Effect.Effect<Answer
   const calls: Array<string> = []
   const layer = Layer.succeed(Api, {
     get: (url, etag) => Effect.suspend(() => (calls.push(url), answer(url, etag))),
+    getBuffer: (url) => Effect.fail(new HttpError({ url, status: 500 })),
     championSummary: Effect.succeed([])
   })
   return { calls, layer }

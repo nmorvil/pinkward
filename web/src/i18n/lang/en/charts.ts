@@ -17,6 +17,8 @@ export const charts = {
   "chart.histogram.me": "{title}: {n} players, {me}",
   "chart.range": "{from} to {to}",
   "chart.players": "{n} players",
+  "chart.players.one": "{n} player",
+  "chart.players.other": "{n} players",
   "chart.lp": "Ranked LP curve: {net} LP from {from} to {to}, peak {peak}",
   "chart.lp.point": "{rank} {lp} LP",
   "chart.lp.record": "{wins} W / {losses} L",

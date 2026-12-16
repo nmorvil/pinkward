@@ -38,6 +38,15 @@ export interface ScatterOptions {
   readonly mark?: Mark<ScatterPoint>
   /** Optional labels of the four quadrants (cut by the medians). */
   readonly quadrants?: { readonly tl?: string; readonly tr?: string; readonly bl?: string; readonly br?: string }
+  /** Names the highlighted players (default true). */
+  readonly labels?: boolean
+  /** Where the two quadrant lines cut (the medians of the points by default). */
+  readonly cut?: { readonly x?: number; readonly y?: number }
+  /** The axes' domains (the points' extent by default). */
+  readonly domain?: {
+    readonly x?: readonly [number, number]
+    readonly y?: readonly [number, number]
+  }
   readonly trend?: boolean
 }
 
@@ -50,13 +59,14 @@ const geometry = (o: ScatterOptions) => {
   const right = tok("--chart-pad")
   const axisY = H - ts * 4
   const extent = (vs: ReadonlyArray<number>) => {
+    if (vs.length === 0) return [0, 100] as const
     const lo = Math.min(...vs)
     const hi = Math.max(...vs)
     const pad = (hi - lo || 1) * 0.06
     return [lo - pad, hi + pad] as const
   }
-  const x = linear(extent(o.points.map((p) => p.x)), [left, W - right])
-  const y = linear(extent(o.points.map((p) => p.y)), [axisY, top])
+  const x = linear(o.domain?.x ?? extent(o.points.map((p) => p.x)), [left, W - right])
+  const y = linear(o.domain?.y ?? extent(o.points.map((p) => p.y)), [axisY, top])
   return {
     W,
     H,
@@ -68,8 +78,8 @@ const geometry = (o: ScatterOptions) => {
     x,
     y,
     r: tok("--chart-scatter-r"),
-    mx: median(o.points.map((p) => p.x)),
-    my: median(o.points.map((p) => p.y))
+    mx: o.cut?.x ?? median(o.points.map((p) => p.x)),
+    my: o.cut?.y ?? median(o.points.map((p) => p.y))
   }
 }
 
@@ -91,14 +101,15 @@ export const scatterSvg = <M>(
           size: g.r
         }) as never
       )
-  const named = o.points.map((p, i) => ({ p, i })).filter(({ p }) => p.highlight === true)
+  const highlighted = o.points.map((p, i) => ({ p, i })).filter(({ p }) => p.highlight === true)
+  const named = o.labels === false ? [] : highlighted
   const lh = g.ts * 1.5
   const labels = placeLabels(
     named.map(({ p }) => ({ x: g.x(p.x), y: g.y(p.y), w: textWidth(p.label), h: lh })),
     {
       bounds: { x: g.left, y: g.top, w: g.W - g.left - g.right, h: g.axisY - g.top },
       offset: g.r + tok("--chart-gap") * 2,
-      obstacles: named.map(({ p }) => ({ x: g.x(p.x) - g.r, y: g.y(p.y) - g.r, w: 2 * g.r, h: 2 * g.r }))
+      obstacles: highlighted.map(({ p }) => ({ x: g.x(p.x) - g.r, y: g.y(p.y) - g.r, w: 2 * g.r, h: 2 * g.r }))
     }
   )
   const fit = o.trend === true ? linearFit(o.points) : undefined
@@ -140,7 +151,7 @@ export const scatterSvg = <M>(
         className: "trend"
       }),
       o.points.map((p, i) => (p.highlight === true ? false : draw(p, i))),
-      named.map(({ p, i }) => draw(p, i)),
+      highlighted.map(({ p, i }) => draw(p, i)),
       labels.map((b, k) =>
         Txt(h, {
           x: b.anchor === "start" ? b.x : b.anchor === "end" ? b.x + b.w : b.x + b.w / 2,
@@ -170,15 +181,22 @@ export const scatterTip = (o: ScatterOptions, i: number): Tip => {
 
 export const ScatterChart = <M>(
   h: Html.H<M>,
-  o: { readonly key?: string; readonly options: ScatterOptions; readonly caption?: string }
+  o: {
+    readonly key?: string
+    readonly options: ScatterOptions
+    readonly caption?: string
+    readonly onPick?: (point: ScatterPoint) => M
+  }
 ) => {
   const g = geometry(o.options)
+  const pick = o.onPick
   return ChartFigure(h, {
     ...(o.key === undefined ? {} : { key: o.key }),
     width: g.W,
     height: g.H,
     draw: (hh, hover) => scatterSvg(hh, o.options, hover),
     tip: (i) => scatterTip(o.options, i),
-    ...(o.caption === undefined ? {} : { caption: o.caption })
+    ...(o.caption === undefined ? {} : { caption: o.caption }),
+    ...(pick === undefined ? {} : { onPick: (i: number) => pick(o.options.points[i]!) })
   })
 }

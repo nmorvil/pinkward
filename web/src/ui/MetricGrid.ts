@@ -1,7 +1,9 @@
 // A dense grid of metrics: one section per category, one line per metric (name, value, percentile bar, games).
 // Everything is visible without a click; the eye scans the color. The comparison can reuse it.
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { tok } from "./chart/token.ts"
+import { Icon } from "./Icon.ts"
 import { PercentileCell } from "./Percentile.ts"
 import "./MetricGrid.css"
 
@@ -11,6 +13,8 @@ export interface MetricGridRow {
   readonly label: string
   /** The full name and the description, on hover. */
   readonly title: string
+  /** The metric page: when set, the name is a link. */
+  readonly href?: string
   /** What a click or a tap on the line shows, in a card: the full name and what the metric measures. */
   readonly detail?: { readonly name: string; readonly description: string }
   /** The value with its unit. */
@@ -89,24 +93,47 @@ export const MetricGrid = <M>(h: Html.H<M>, o: {
           h.span.class("ui-mgrid-games").children(o.columns.games)
         ),
         g.rows.map((r) => {
-          const cells = [
-            h.span.class("ui-mgrid-label").children(r.label),
+          const title = r.spread === undefined ? r.title : `${r.title} (${r.spread})`
+          const id = `mg-${g.key}-${r.key}`
+          const cells = (label: View.Content<M>): ReadonlyArray<View.Content<M>> => [
+            label,
             h.span.class("ui-mgrid-value mono").children(r.value),
             h.span.class("ui-mgrid-pct").children(PercentileCell(h, r.pct, r.neutral)),
             h.span.class("ui-mgrid-games mono").children(r.games)
           ]
-          const title = r.spread === undefined ? r.title : `${r.title} (${r.spread})`
-          if (r.detail === undefined) return h.div.key(r.key).class("ui-mgrid-row").attr("title", title).children(cells)
-          // The browser's popover: opened by the line, closed by a tap or a click anywhere else, or Escape.
-          const id = `mg-${g.key}-${r.key}`
-          return h.div.key(r.key).class("ui-mgrid-item").children(
-            h.button.class("ui-mgrid-row").attr("type", "button").attr("title", title).attr("popovertarget", id)
-              .children(cells),
+          const pop = r.detail !== undefined &&
             h.div.class("ui-mgrid-pop").attr("id", id).attr("popover", "auto").children(
               h.strong.class("ui-mgrid-pop-name").children(r.detail.name),
               r.detail.description !== "" && h.p.children(r.detail.description),
               r.spread !== undefined && h.p.class("ui-mgrid-pop-note mono").children(r.spread)
             )
+          if (r.href !== undefined) {
+            return h.div.key(r.key).class("ui-mgrid-item").children(
+              h.div.class("ui-mgrid-row").attr("title", title).children(
+                cells(
+                  h.span.class("ui-mgrid-label ui-mgrid-label-cell").children(
+                    h.a.class("ui-mgrid-link").attr("href", r.href).children(r.label),
+                    r.detail !== undefined &&
+                      h.button.class("ui-mgrid-more").attr("type", "button").attr("popovertarget", id).attr(
+                        "aria-label",
+                        r.detail.name
+                      ).attr("title", title).children(Icon(h, "info", { size: 12 }))
+                  )
+                ),
+                pop
+              )
+            )
+          }
+          if (r.detail === undefined) {
+            return h.div.key(r.key).class("ui-mgrid-row").attr("title", title).children(
+              cells(h.span.class("ui-mgrid-label").children(r.label))
+            )
+          }
+          // The browser's popover: opened by the line, closed by a tap or a click anywhere else, or Escape.
+          return h.div.key(r.key).class("ui-mgrid-item").children(
+            h.button.class("ui-mgrid-row").attr("type", "button").attr("title", title).attr("popovertarget", id)
+              .children(cells(h.span.class("ui-mgrid-label").children(r.label))),
+            pop
           )
         })
       )

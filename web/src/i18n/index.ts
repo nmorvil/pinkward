@@ -142,3 +142,15 @@ export const ordinal = (n: number) => {
   }
   return t(ordinalKey(rules.select(n)), { n: num(n) })
 }
+
+const cardinals = new Map<string, Intl.PluralRules>()
+type PluralKeys = { readonly [K in Intl.LDMLPluralRule]?: Key } & { readonly other: Key }
+/** A count with its plural form: `plural(n, { one: "chart.players.one", other: "chart.players.other" })`. */
+export const plural = (n: number, keys: PluralKeys): string => {
+  let rules = cardinals.get(current.locale)
+  if (rules === undefined) {
+    cardinals.set(current.locale, rules = new Intl.PluralRules(current.locale, { type: "cardinal" }))
+  }
+  const key = keys[rules.select(n)] ?? keys.other
+  return String(current.messages[key]).replace(/\{n\}/g, num(n))
+}

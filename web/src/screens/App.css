@@ -91,6 +91,32 @@
   .app-page.scouting .ui-dt:has(.sc-player) { --dt-first: 176px; }
 }
 
+/* Explore: axes and role controls over the point cloud, the count and ranked list beside it (below on phone). */
+.explore-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.explore-controls .ui-select { min-width: 0; }
+.explore-controls .ui-select-trigger { max-width: 240px; }
+.explore-chart { min-width: 0; }
+.app-page.explore .ui-panel { max-height: var(--chart-plane-h); overflow: hidden; }
+.app-page.explore .ui-panel .ui-list-wrap { flex: 1; min-height: 0; overflow-y: auto; }
+.explore-count { font-size: var(--text-lg); font-weight: var(--w-semi); font-variant-numeric: tabular-nums; }
+.explore-timing { margin-top: auto; color: var(--ink-3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+@media (max-width: 999px) {
+  .app-page.explore .ui-panel { max-height: 480px; }
+}
+@media (max-width: 600px) {
+  .explore-controls { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  .explore-controls .ui-select, .explore-controls .ui-select-trigger { width: 100%; max-width: none; }
+  .explore-controls .ui-select-trigger { justify-content: space-between; }
+}
+
+/* Metric: the catalog entry, the five role histograms, and the top and bottom lists. */
+.app-page.metric { max-width: 1280px; }
+.metric-desc { color: var(--ink-2); max-width: 72ch; }
+.metric-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--s4); }
+.metric-role { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.metric-role-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.metric-role .ui-chart { width: 100%; }
+
 /* Riot's legal notice and the link to the source (`Legal` in shell.ts). */
 .app-legal { display: flex; flex-direction: column; gap: var(--s2); color: var(--ink-3); font-size: var(--text-xs); line-height: 1.45; }
 .app-legal p { margin: 0; }

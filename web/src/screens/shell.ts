@@ -8,12 +8,14 @@ import { num, t } from "../i18n/index.ts"
 import { SOURCE_URL } from "../project.ts"
 import { type CommandItem, type Crumb, Icon, ROLES, type SidebarItem, type SidebarSection } from "../ui/index.ts"
 import { pageAt, PAGES } from "./pages.ts"
-import { AppRoute, href, SCOUTING, type Search, WATCH } from "./routes.ts"
+import { AppRoute, EXPLORE, href, SCOUTING, type Search, WATCH } from "./routes.ts"
 
 // The screens other than the table load on first use; hovering a row loads the sheet's ahead (`Prefetch`).
 export const PlayerSheet = Component.lazy("PlayerSheet", () => import("./player.ts").then((m) => m.PlayerSheet))
 export const ComparePage = Component.lazy("Compare", () => import("./compare.ts").then((m) => m.ComparePage))
 export const WatchPage = Component.lazy("Watchlist", () => import("./watch.ts").then((m) => m.WatchPage))
+export const ExplorePage = Component.lazy("Explore", () => import("./explore.ts").then((m) => m.ExplorePage))
+export const MetricPage = Component.lazy("Metric", () => import("./metric.ts").then((m) => m.MetricPage))
 export const CommandPalette = Component.lazy(
   "CommandPalette",
   () => import("../ui/CommandPalette.ts").then((m) => m.CommandPaletteComponent)
@@ -45,6 +47,7 @@ export const DemoNotice = <M>(h: Html.H<M>) =>
 /** The palette's screens: `go:<address>`. */
 const SCREEN_ITEMS = (): ReadonlyArray<CommandItem> => [
   { id: `go:${href(SCOUTING)}`, group: t("app.screens"), label: t("app.scouting"), icon: "users" },
+  { id: `go:${href(EXPLORE)}`, group: t("app.screens"), label: t("app.explore"), icon: "chart" },
   { id: `go:${href(WATCH)}`, group: t("app.screens"), label: t("app.watch"), icon: "star" },
   ...PAGES.map((p): CommandItem => ({
     id: `go:${href(AppRoute.Page({ params: { path: p.path } }))}`,
@@ -113,7 +116,15 @@ export const sidebarSections = (route: AppRoute, watchCount: number): ReadonlyAr
           label: t("app.scouting"),
           icon: "users",
           href: href(SCOUTING),
-          active: route._tag !== "Watch" && route._tag !== "Page"
+          active: route._tag === "Scouting" || route._tag === "NotFound" || route._tag === "Player" ||
+            route._tag === "Compare"
+        },
+        {
+          key: "explore",
+          label: t("app.explore"),
+          icon: "chart",
+          href: href(EXPLORE),
+          active: route._tag === "Explore"
         },
         {
           key: "watch",
@@ -130,11 +141,19 @@ export const sidebarSections = (route: AppRoute, watchCount: number): ReadonlyAr
   ] satisfies ReadonlyArray<SidebarSection>).filter((s) => s.items.length > 0)
 
 /** The top bar's breadcrumb. */
-export const crumbs = (route: AppRoute, nameOf: (id: string) => string): ReadonlyArray<Crumb> =>
+export const crumbs = (
+  route: AppRoute,
+  nameOf: (id: string) => string,
+  metricName: (id: string) => string
+): ReadonlyArray<Crumb> =>
   onScouting(route)
     ? [{ label: t("app.scouting") }]
     : route._tag === "Watch"
     ? [{ label: t("app.watch") }]
+    : route._tag === "Explore"
+    ? [{ label: t("app.explore") }]
+    : route._tag === "Metric"
+    ? [{ label: t("app.metric") }, { label: metricName(route.params.id) }]
     : route._tag === "Page"
     ? [{ label: pageAt(route.params.path)?.label() ?? "" }]
     : route._tag === "Player"

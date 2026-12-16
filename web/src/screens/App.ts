@@ -69,7 +69,9 @@ import {
   ComparePage,
   crumbs,
   DemoNotice,
+  ExplorePage,
   Legal,
+  MetricPage,
   onScouting,
   paletteProps,
   PlayerSheet,
@@ -127,11 +129,15 @@ type Model = typeof Model.Type
 
 const searchOfRoute = (route: AppRoute): Search => route._tag === "Scouting" ? route.search : {}
 
-const routeTitle = (route: AppRoute): string => {
+const routeTitle = (route: AppRoute, catalog: Catalog | null): string => {
   switch (route._tag) {
     case "Scouting":
     case "NotFound":
       return t("app.scouting")
+    case "Explore":
+      return t("app.explore")
+    case "Metric":
+      return catalog?.metrics.find((m) => m.metric === route.params.id)?.label ?? t("app.metric")
     case "Player":
       return t("app.player")
     case "Compare":
@@ -404,7 +410,7 @@ const AppBase = Html.component({
           ))))
     ]
   },
-  head: ({ model }) => [Head.title(`${routeTitle(model.route)} · Pinkward`)],
+  head: ({ model }) => [Head.title(`${routeTitle(model.route, model.catalog)} · Pinkward`)],
   view: (h, model) => {
     const route = model.route
     if (route._tag === "Page" && pageAt(route.params.path)?.bare === true) {
@@ -483,6 +489,18 @@ const AppBase = Html.component({
         },
         fallback: skeleton("compare")
       })
+      : other._tag === "Explore"
+      ? ExplorePage(h, {
+        key: "explore",
+        props: { search: other.search, catalog: catalogOf, period: model.period },
+        fallback: skeleton("explore")
+      })
+      : other._tag === "Metric"
+      ? MetricPage(h, {
+        key: "metric",
+        props: { id: other.params.id, search: other.search, catalog: catalogOf, period: model.period },
+        fallback: skeleton("metric")
+      })
       : other._tag === "Watch"
       ? WatchPage(h, {
         key: "watch",
@@ -508,12 +526,29 @@ const AppBase = Html.component({
       : false
     const hidden = (shown: boolean) => shown ? "app-body" : "app-body parked"
     const palette = model.palette
-    const otherKey = failed ? "error" : other === undefined ? "" : href(other)
+    // Explore and Metric keep their screen (and canvas) when their search changes: only a new player or comparison
+    // is another screen.
+    const otherKey = failed
+      ? "error"
+      : other === undefined
+      ? ""
+      : other._tag === "Explore"
+      ? "explore"
+      : other._tag === "Metric"
+      ? `metric:${other.params.id}`
+      : href(other)
     return h.div.class("app").children(
       Sidebar(h, { brand: "Pinkward", sections, open: model.menu, onClose: Msg.ClosedMenu(), footer: [Legal(h)] }),
       h.div.class("app-main").children(
         h.div.class("app-top").children(
-          Topbar(h, { onMenu: Msg.OpenedMenu(), crumbs: crumbs(route, nameOf) }),
+          Topbar(h, {
+            onMenu: Msg.OpenedMenu(),
+            crumbs: crumbs(
+              route,
+              nameOf,
+              (id) => catalogOf?.metrics.find((m) => m.metric === id)?.label ?? id
+            )
+          }),
           mockMode() && DemoNotice(h)
         ),
         model.scoutingSeen &&
@@ -541,7 +576,10 @@ const AppBase = Html.component({
         body !== false &&
           h.main.key(`screen ${otherKey}`).class(`${hidden(!onTable)}${other?._tag === "Watch" ? " fill" : ""}`)
             .attr("tabindex", "-1").onMount(Parked({ parked: onTable }))
-            .children(body, other?._tag !== "Watch" && Legal(h))
+            .children(
+              body,
+              other?._tag !== "Watch" && other?._tag !== "Explore" && other?._tag !== "Metric" && Legal(h)
+            )
       ),
       palette !== "" && CommandPalette(h, {
         key: "palette",

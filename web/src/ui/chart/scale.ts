@@ -45,11 +45,14 @@ export const band = (keys: ReadonlyArray<string>, range: readonly [number, numbe
 /** The angle of the i-th of n axes, from the top, clockwise. */
 export const angles = (n: number, start = -Math.PI / 2) => (i: number) => start + (i * 2 * Math.PI) / n
 
-/** The counts of a series of values in `bins` equal classes over `domain`. */
-export const histogram = (values: ReadonlyArray<number>, domain: readonly [number, number], bins: number) => {
+/** The counts of a series of values in `bins` equal classes over `domain` (typed columns accepted). */
+export const histogram = (values: ArrayLike<number>, domain: readonly [number, number], bins: number) => {
   const width = (domain[1] - domain[0]) / bins
   const counts = Array.from({ length: bins }, () => 0)
-  for (const v of values) counts[Math.min(bins - 1, Math.max(0, Math.floor((v - domain[0]) / width)))]!++
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i]!
+    counts[Math.min(bins - 1, Math.max(0, Math.floor((v - domain[0]) / width)))]!++
+  }
   return counts.map((count, i) => ({ from: domain[0] + i * width, to: domain[0] + (i + 1) * width, count }))
 }
 

@@ -60,6 +60,13 @@
   --loss: #eb5757;
   --win-bg: rgb(76 183 130 / 0.14);
   --loss-bg: rgb(235 87 87 / 0.14);
+  /* Role palette of the Explore point cloud (one colour per role when every role is shown). */
+  --role-top: #5e9eff;
+  --role-jungle: #4cb782;
+  --role-mid: #f2994a;
+  --role-bot: #eb5757;
+  --role-support: #b58cff;
+  --role-unknown: #8a8f98;
 
   /* Typography */
   --font: "Inter Variable", Inter, system-ui, sans-serif;
@@ -153,6 +160,17 @@
   --chart-bars-row: 28px;
   --chart-hist-h: 260px;
   --chart-scroll-min: 640px;
+  /* Explore's point cloud: plot margins, point sizes, opacity, ring, height. */
+  --chart-plane-h: 540px;
+  --chart-plane-axis-left: 42px;
+  --chart-plane-axis-right: 14px;
+  --chart-plane-axis-top: 12px;
+  --chart-plane-axis-bottom: 32px;
+  --chart-plane-point-size: 2px;
+  --chart-plane-point-size-tracked: 4px;
+  --chart-plane-opacity: 0.55;
+  --chart-plane-ring-size: 9px;
+  --explore-panel-w: 340px;
 
   /* Share cards: format presets and layout (drawing units). */
   --card-w: 1080px;

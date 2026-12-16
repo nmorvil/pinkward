@@ -11,8 +11,8 @@ web/src/
   i18n/                 the typed dictionary, `t()`, number and date formats (see "Text, languages and formats")
   ui/                   components: one .ts (and its .css) per component, exported by ui/index.ts
   ui/chart/             chart primitives (scales, polar, marks, axes, hover, legend, frame)
-  ui/*.ts               charts (RadarChart, Swarm, Pizza, PercentileBars, Histogram, ScatterChart, MapChart, Heatmap),
-                        cards (ShareCard) and PNG export
+  ui/*.ts               charts (RadarChart, Swarm, Pizza, PercentileBars, Histogram, ScatterChart, MapChart,
+                        Heatmap, PointCloud), cards (ShareCard) and PNG export
   kit/                  the #/kit showcase and its sample data (development only)
   data/, screens/       the API and the application's screens, outside the library (see docs/effect-ui.md)
 ```
@@ -35,7 +35,8 @@ web/src/
 2. The percentile scale: the five `--pct-N` and the ink drawn on them, `--pct-N-ink`. The sequential ramp for
    densities is `--density-1` to `--density-5`.
 3. Charts: text sizes (`--chart-text*`), dots and marks (`--chart-dot-r`, `--chart-mark-r`), strokes
-   (`--chart-stroke*`), frame sizes (`--chart-w`, `--chart-radar-*`, `--chart-pizza-*`, `--chart-map-size`).
+   (`--chart-stroke*`), frame sizes (`--chart-w`, `--chart-radar-*`, `--chart-pizza-*`, `--chart-map-size`),
+   the point cloud (`--chart-plane-*` and the `--role-*` palette).
 4. Cards: `--card-w`, `--card-h-square`, `--card-h-portrait`, `--card-pad`, `--card-zoom`. One more format is one token
    and one line in `FORMATS` (`ShareCard.ts`).
 5. Phones: `--chart-zoom` enlarges chart text when the drawing is scaled down; touch screens (`pointer: coarse`) enlarge
@@ -211,6 +212,27 @@ For a card: `body: (box) => barsSvg(h, series, noHover, box)`.
   `--density-*` ramp). A layer is `{ draw, tip?, legend? }`: write your own the same way.
 - **`Heatmap`**: a grid of rows by columns; `colorOf` gives the colour class of a value (`pctClass` for percentiles,
   `rampClass` for a density).
+
+## Point cloud
+
+- **`PointCloud`** (`web/src/ui/PointCloud.ts`): every player of a period on two metrics, drawn on a WebGL2 canvas
+  (Canvas2D fallback when WebGL2 is unavailable). The inputs are typed columns: `x`, `y` (`Uint16Array`, percentiles in
+  tenths, `65535` hidden), `role`, `tier`, `lp`, a visibility/emphasis `mask` (`Uint8Array`: bit 0 visible, bit 1
+  emphasized for tracked players) with `maskVersion`, the `highlighted` indexes (rings), the `selected` indexes (brush),
+  `colorByRole`, and the optional `names` source (`nameAt(index)`). Colors, point sizes, opacity, ring and margins come
+  from the tokens (`--chart-plane-*`, `--role-*`).
+- The view keeps a camera (pan by dragging, zoom by wheel or pinch around the cursor, double-click resets; the
+  `Reset view` button does the same). Quadrant lines at 50 and the axes/tick labels are a light SVG overlay that
+  follows the camera; the metric labels are links when `xHref` / `yHref` are given.
+- Hover uses a 128 × 128 uniform grid built once per axis change (counting sort into a `Uint32Array`) to find the
+  nearest visible point in O(1); the tooltip shows the Riot ID (once `names` is loaded), role, tier and LP, and the two
+  percentiles. Clicking emits `Picked`; shift+drag or the `Select area` toggle emits `Brushed` with the selected
+  indexes. The component draws only on demand (`requestAnimationFrame` after a change, never a loop) and updates the
+  mask with `bufferSubData` when filters change.
+- Events: `onPick(index)`, `onBrush(indexes)` and `onDrawn(ms)` (the draw time, for the Explore panel footer). The
+  component publishes its arguments synchronously to its mounted renderer so an axis or filter change redraws in the
+  same task; the canvas host exposes `data-mode`, `data-draws`, `data-data-draws`, `data-last-redraw-ms` and
+  `data-plot` for the performance and end-to-end checks.
 
 ## Text, languages and formats
 
