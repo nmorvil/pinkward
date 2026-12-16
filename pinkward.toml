@@ -1,3 +1,7 @@
+# Pinkward configuration.
+# The `players` list below is an EUW test set (Challenger top 20 on 2026-12-13): replace it with the players you
+# track, and set `platform` and `region` to your server, before collecting.
+
 # Region: platform for ranks, routing region for accounts and matches.
 platform = "euw1"
 region = "europe"
@@ -20,7 +24,7 @@ league_refresh_hours = 24
 # collected games first), then the longest since read.
 crawl_per_pass = 2000
 
-# Tracked players (Riot IDs). For testing: EUW Challenger top 20 on 2026-12-13.
+# Tracked players (Riot IDs). EUW test set to replace (Challenger top 20 on 2026-12-13).
 players = [
   "doggokule#000", "Kaori#EUW33", "MRO#ZKU", "Waste Potential#Loser", "Annie IRL#Annie",
   "30pushupperdeath#hard", "Nano#AFW", "TWTV Peng04#Hanni", "Turning Point 3#III", "meow#hzl",
@@ -32,6 +36,12 @@ players = [
 dir = "data"
 memory_limit = "4GB"   # beyond it, DuckDB spills to disk (data/tmp) instead of failing
 min_free_gb = 10       # the collection pauses below this much free disk (nothing is deleted); 0 turns it off
+# Incremental tables carry `_arrival` (the timestamp of the lot a row came in) and are written in that order, so the
+# models upstream of a new lot are read by range instead of by key (true by default).
+arrival = true
+# `run` and `collect --watch` merge every this many consecutive lots of a flat table once the models have computed
+# them; 0 turns it off (50 by default).
+compact_lots = 50
 
 [serve]
 addr = "0.0.0.0:8080"

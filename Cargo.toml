@@ -2,7 +2,14 @@
 name = "pinkward"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.87"
 license = "AGPL-3.0-only"
+description = "Open source scouting lab for League of Legends SoloQ"
+repository = "https://github.com/nmorvil/pinkward"
+homepage = "https://pinkward.gulli.ovh"
+readme = "README.md"
+keywords = ["league-of-legends", "scouting", "analytics", "duckdb", "parquet"]
+categories = ["command-line-utilities", "database", "science", "visualization"]
 
 [dependencies]
 anyhow = "1"

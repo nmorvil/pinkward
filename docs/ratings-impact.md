@@ -15,10 +15,14 @@ Reproducible command (from the repository):
 
 ```bash
 cargo build --release
-env WORK=/tmp/impact scripts/ratings-impact.sh
+env WORK="$PWD/impact-work" scripts/ratings-impact.sh
 ```
 
-(The script hard-links the first 1,000 lots, computes the base if it does not exist, writes the CSVs to `$WORK/out` and the PNG charts to `docs/img` via Playwright. `WORK=/tmp/impact-base` reuses an already computed base; `PINKWARD_BIN` avoids rebuilding; see `scripts/ratings-impact.sh`.)
+(The script reads the first 1,000 lots with hard links from `COLLECT` (default `data`), computes the base in its
+working directory `WORK` if it does not exist, writes the CSVs to `OUT` (default `$WORK/out`) and the PNG charts to
+`IMG` (default `docs/img`) via Playwright. Pointing `WORK` to a directory where the base was already computed skips
+the transform; `PINKWARD_BIN` uses an already built binary; the other environment variables (`LOTS`, `SPLIT`, `KEEP`,
+`MEMORY`) are described at the top of `scripts/ratings-impact.sh`.)
 
 ## 1. Is WPA per minute a good measure of individual impact?
 
@@ -107,7 +111,7 @@ All variants were measured on the same split, judged on half 1: stability (corre
 | + non-kill to actor and assistants (like a kill) | 0.447 | 0.112 |
 | + non-kill shared equally across the team (1/5) | 0.448 | 0.111 |
 
-Per-role detail: `$WORK/out/attribution.csv` (for example BOTTOM stability goes from 0.458 to 0.344 for victim −0.5, and from 0.458 to 0.400 with non-kills; UTILITY from 0.533 to 0.435 and 0.531).
+Per-role detail: `attribution.csv` in the script's output directory (`OUT`, `$WORK/out` by default): for example BOTTOM stability goes from 0.458 to 0.344 for victim −0.5, and from 0.458 to 0.400 with non-kills; UTILITY from 0.533 to 0.435 and 0.531.
 
 Reading:
 
@@ -163,7 +167,7 @@ For each role, correlation of the percentile in window A with future WPA/M (fold
 
 ### Proposed weights (without touching `ratings/*.toml`)
 
-**Automatic impact weights** (`imp_auto_stab`, derived on half 0; first 12 per role, the rest in `$WORK/out/weights.csv`):
+**Automatic impact weights** (`imp_auto_stab`, derived on half 0; first 12 per role, the rest in `weights.csv` in the script's output directory, `OUT`, `$WORK/out` by default):
 
 - **TOP**: `surv_deaths` 3, `surv_dead_time_share` 2.82, `surv_solo_deaths` 2.82, `surv_deaths_per_min_early` 2.76, `wp_wpa_per_min` 2.58, `surv_deaths_per_min_mid` 2.37, `surv_life_length` 2.32, `fight_duel_win_rate` 2.2, `lane_xp_diff_15` 1.96, `gold_diff_15` 1.76, `lane_ka_diff_15` 1.75, `lane_cs_diff_15` 1.41.
 - **JUNGLE**: `wp_wpa_per_min` 3, `eco_gold_share` 2.78, `kill_participation` 2.25, `kill_damage_per_min` 2.22, `surv_deaths_per_min_early` 2.13, `gold_diff_15` 2.1, `surv_deaths` 2.04, `fight_damage_share` 1.9, `kill_damage_participation` 1.88, `surv_deaths_per_min_mid` 1.83, `kill_damage_share` 1.82, `lane_solo_kills` 1.78.

@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # Small runtime image: the binary, the built front, and the editable SQL/TOML folders.
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libgcc-s1 libstdc++6 \
+    && apt-get install -y --no-install-recommends ca-certificates curl libgcc-s1 libstdc++6 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home-dir /app --create-home pinkward
 WORKDIR /app
@@ -46,5 +46,7 @@ USER pinkward
 ENV RIOT_API_KEY_FILE=/run/secrets/riot_api_key
 VOLUME ["/app/data"]
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD curl -fsS -u ":${PINKWARD_PASSWORD:-}" http://127.0.0.1:8080/api/health > /dev/null || exit 1
 ENTRYPOINT ["/app/pinkward"]
 CMD ["run"]

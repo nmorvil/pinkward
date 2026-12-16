@@ -15,6 +15,7 @@ services:
       PINKWARD_PASSWORD: ${PINKWARD_PASSWORD:-}
     ports:
       - "${PINKWARD_PORT:-8080}:8080"
+    # The image checks /api/health itself (HEALTHCHECK in the Dockerfile): `docker compose ps` shows it.
     volumes:
       - pinkward-data:/app/data
       - ./secrets:/run/secrets:ro
