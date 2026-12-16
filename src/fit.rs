@@ -502,9 +502,12 @@ pub fn run(
         if sampled {
             let n: i64 =
                 conn.query_row(&format!("SELECT count(*) FROM {tmp}"), [], |r| r.get(0))?;
-            println!(
-                "  {name}: fitted on {n} rows of whole groups of {}, of about {total}",
-                g.key
+            tracing::info!(
+                model = name,
+                rows = n,
+                groups = %g.key,
+                total,
+                "fitted on whole groups"
             );
         }
         crate::transform::mark(&format!("{name}: sample computed"));
@@ -530,7 +533,7 @@ pub fn run(
             conn.execute_batch(&format!(
                 "CREATE OR REPLACE TEMP TABLE {tmp} AS SELECT * FROM (\n{sql}\n) t WHERE hash({row}) % 1000000 < {threshold}"
             ))?;
-            println!("  {name}: fitted on a sample of about {max} of {total} rows");
+            tracing::info!(model = name, sample = max, total, "fitted on a sample");
         }
         None => conn.execute_batch(&format!("CREATE OR REPLACE TEMP TABLE {tmp} AS\n{sql}"))?,
     }
@@ -667,11 +670,11 @@ fn run_on(
         ])?;
     }
     if dropped > 0 {
-        eprintln!("  {name}: {dropped} rows with NULL dropped");
+        tracing::info!(model = name, dropped, "rows with NULL dropped");
     }
     for (split, q) in &qualities {
-        println!(
-            "  {name} [{split}]: n={} log_loss={:.4} brier={:.4} auc={:.4} (fit {:.1?})",
+        tracing::info!(
+            "{name} [{split}]: n={} log_loss={:.4} brier={:.4} auc={:.4} (fit {:.1?})",
             q.n,
             q.log_loss,
             q.brier,
@@ -703,7 +706,7 @@ impl<'a> LowerLimit<'a> {
                 "SET memory_limit = '{}MB'",
                 (lowered / 1_000_000).max(1)
             )) {
-                eprintln!("  memory limit kept at {before} during the fit: {e}");
+                tracing::warn!("memory limit kept at {before} during the fit: {e}");
             }
         }
         Ok(LowerLimit { conn, before })

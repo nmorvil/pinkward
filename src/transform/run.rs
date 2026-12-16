@@ -99,7 +99,7 @@ pub(crate) fn run_pass_report(
                 _ => {}
             }
             let rows = if outcome == Outcome::View {
-                println!("  {}: view", m.name);
+                tracing::info!(model = %m.name, "view");
                 None
             } else {
                 let rows = db.with(|c| {
@@ -111,17 +111,17 @@ pub(crate) fn run_pass_report(
                 })?;
                 match &outcome {
                     Outcome::Full => {
-                        println!("  {}: {rows} rows, rebuilt ({:.1?})", m.name, t.elapsed())
+                        tracing::info!("{}: {rows} rows, rebuilt ({:.1?})", m.name, t.elapsed())
                     }
-                    Outcome::Unchanged => println!(
-                        "  {}: {rows} rows, rebuilt, unchanged ({:.1?})",
+                    Outcome::Unchanged => tracing::info!(
+                        "{}: {rows} rows, rebuilt, unchanged ({:.1?})",
                         m.name,
                         t.elapsed()
                     ),
                     Outcome::Appended(n) => {
-                        println!("  {}: {rows} rows, +{n} lots ({:.1?})", m.name, t.elapsed())
+                        tracing::info!("{}: {rows} rows, +{n} lots ({:.1?})", m.name, t.elapsed())
                     }
-                    _ => println!("  {}: {rows} rows, up to date", m.name),
+                    _ => tracing::info!("{}: {rows} rows, up to date", m.name),
                 }
                 Some(rows)
             };
@@ -153,7 +153,7 @@ pub(crate) fn run_pass_report(
             }
             Ok(())
         })?;
-        println!("  transforms: {:.1?}", started.elapsed());
+        tracing::info!(elapsed = ?started.elapsed(), "transforms");
         mark("transforms");
         let deps = plan.metric_deps(&metric_list);
         let params = metric_list
@@ -218,7 +218,7 @@ pub(crate) fn run_pass_report(
     mark("run stats");
     if let Err(e) = first.and_then(|_| checkpoint("1000000")) {
         let _ = db.with(|c| Ok(c.execute_batch("RESET max_vacuum_tasks")?));
-        println!("  checkpoint postponed: {e:#}");
+        tracing::warn!("checkpoint postponed: {e:#}");
     }
     mark("vacuum");
     Ok(report)
@@ -256,9 +256,11 @@ pub async fn run(cfg: &Config, db: &Db, watch: bool) -> Result<()> {
     let mut cfg = cfg.clone();
     loop {
         if let Err(e) = run_pass(cfg.clone(), db.clone()).await {
-            eprintln!("transform failed: {e:#}");
+            tracing::error!("transform failed: {e:#}");
         }
-        println!("watching {TRANSFORMS_DIR}/, {METRICS_DIR}/, ratings/, i18n/ and {CONFIG_FILE}");
+        tracing::info!(
+            "watching {TRANSFORMS_DIR}/, {METRICS_DIR}/, ratings/, i18n/ and {CONFIG_FILE}"
+        );
         while rx.try_recv().is_ok() {}
         if rx.recv().await.is_none() {
             return Ok(());
@@ -266,7 +268,7 @@ pub async fn run(cfg: &Config, db: &Db, watch: bool) -> Result<()> {
         while let Ok(Some(_)) = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await {}
         match Config::load(Path::new(CONFIG_FILE)) {
             Ok(c) => cfg = c,
-            Err(e) => eprintln!("keeping previous config: {e:#}"),
+            Err(e) => tracing::warn!("keeping previous config: {e:#}"),
         }
     }
 }

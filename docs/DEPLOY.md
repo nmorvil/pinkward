@@ -48,8 +48,9 @@ All environment variables read by Pinkward, Docker Compose, the front-end dev se
 | `RIOT_API_KEY_FILE` | unset (Docker image: `/run/secrets/riot_api_key`) | Path to a file holding the Riot API key. Read again at every collection pass; takes precedence over `RIOT_API_KEY` when the file exists and is not empty. |
 | `PINKWARD_PASSWORD` | empty (off) | Shared password for HTTP Basic authentication on the whole instance (front, API, `/api/health`). Any user name is accepted. |
 | `PINKWARD_NOW` | unset (current time) | Epoch microseconds used as "now" by the transform pass (periods, metrics, ratings), to compare two passes run at different times. |
-| `PINKWARD_TRACE` | unset | When set (e.g. `1`), prints transform timing and memory traces to stdout. |
-| `RUST_LOG` | `info` | Tracing filter (EnvFilter syntax). |
+| `PINKWARD_TRACE` | unset | When set (e.g. `1`), logs transform timing and memory traces at debug level (like `RUST_LOG=pinkward=debug`). |
+| `RUST_LOG` | `warn,pinkward=info` | Tracing filter (EnvFilter syntax). Logs go to stderr. |
+| `PINKWARD_LOG_FORMAT` | human-readable | `json` logs one JSON object per line on stderr instead of human-readable lines. |
 | `PINKWARD_IMAGE` | `ghcr.io/nmorvil/pinkward:latest` | The image `docker-compose.yml` pulls, or tags when it builds. |
 | `PINKWARD_PORT` | `8080` | Host port published by `docker-compose.yml` (the container listens on 8080). |
 | `PINKWARD_API` | `http://127.0.0.1:8080` | Target of the `/api` proxy in `cd web && npm run dev`. |

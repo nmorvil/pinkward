@@ -331,7 +331,7 @@ fn run_incremental(
     if chunked {
         st.book.computed(&m.name, &fp, true, &todo);
     }
-    if std::env::var_os("PINKWARD_TRACE").is_some() {
+    if tracing::enabled!(tracing::Level::DEBUG) {
         let detail: Vec<String> = steps
             .iter()
             .map(|(n, d)| format!("{n} {:.0?}", d))
@@ -343,14 +343,14 @@ fn run_incremental(
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap_or((0, 0));
-        println!(
-            "    [trace] {}: prep {:.0?} (views, keys, masks), run {:.0?}: {} [memory {} MB, temporary {} MB]",
-            m.name,
-            t_prep,
-            t_run,
-            detail.join(", "),
-            mem.0,
-            mem.1
+        tracing::debug!(
+            model = %m.name,
+            prep = ?t_prep,
+            run = ?t_run,
+            detail = %detail.join(", "),
+            memory_mb = mem.0,
+            temporary_mb = mem.1,
+            "trace steps"
         );
     }
     Ok(if full {

@@ -237,7 +237,7 @@ pub fn build_stage(
     })?;
     if built && known && !stage.ranked {
         if !stage.changed {
-            println!("  ratings: up to date");
+            tracing::info!("ratings: up to date");
             return Ok(run("skipped", None));
         }
         // The players' averages moved, the ranking did not: the list shows their games with the last ranking.
@@ -371,7 +371,7 @@ fn build_tables(conn: &Connection, ratings: &[Rating], sig: Option<&str>) -> Res
              SELECT player_id, role, '', period_days, sum(games)::BIGINT FROM player_champion_games GROUP BY player_id, role, period_days;",
         )
         .context("ratings: games per champion")?;
-        println!("  ratings: games ({:.1?})", t.elapsed());
+        tracing::info!(elapsed = ?t.elapsed(), "ratings: games");
 
         // The champion's averages of the weighted metrics come from the metrics stage (`player_champion_metric`, the
         // champions with enough games in the period), which computes them again for the players of the new games
@@ -385,7 +385,7 @@ fn build_tables(conn: &Connection, ratings: &[Rating], sig: Option<&str>) -> Res
             metrics::score_sql("m.direction", "c.avg_value")
         ))
         .context("ratings: champion scores")?;
-        println!("  ratings: champion averages ({:.1?})", t.elapsed());
+        tracing::info!(elapsed = ?t.elapsed(), "ratings: champion averages");
         crate::transform::mark("ratings: champion scores");
         conn.execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE _pct AS
@@ -404,7 +404,7 @@ fn build_tables(conn: &Connection, ratings: &[Rating], sig: Option<&str>) -> Res
              WHERE n.metric IN (SELECT metric FROM _w);"
         ))
         .context("ratings: percentiles")?;
-        println!("  ratings: percentiles ({:.1?})", t.elapsed());
+        tracing::info!(elapsed = ?t.elapsed(), "ratings: percentiles");
 
         // The percentiles of the featured metrics on each champion, for the player sheet's champion pool: ranked here
         // with the others, they are a lookup for the API (an ASOF join on the role's reference cost it 40 to 80 ms
@@ -418,7 +418,7 @@ fn build_tables(conn: &Connection, ratings: &[Rating], sig: Option<&str>) -> Res
              WHERE x.champion <> '' AND c.featured AND c.grain = 'match';",
         )
         .context("ratings: champion percentiles")?;
-        println!("  player_champion_percentiles ({:.1?})", t.elapsed());
+        tracing::info!(elapsed = ?t.elapsed(), "player_champion_percentiles");
 
         let t = Instant::now();
         conn.execute_batch(&format!(
@@ -443,10 +443,10 @@ fn build_tables(conn: &Connection, ratings: &[Rating], sig: Option<&str>) -> Res
              DROP TABLE _w; DROP TABLE _wt; DROP TABLE _pn; DROP TABLE _cscore; DROP TABLE _pct;"
         ))
         .context("ratings: scores")?;
-        println!(
-            "  player_rating: {} rows ({:.1?})",
-            count(conn, "player_rating")?,
-            t.elapsed()
+        tracing::info!(
+            rows = count(conn, "player_rating")?,
+            elapsed = ?t.elapsed(),
+            "player_rating"
         );
         metrics::player_list(conn, &scores_sql(ratings, ""), false)
             .context("ratings: list of players")?;

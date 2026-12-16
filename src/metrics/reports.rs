@@ -40,15 +40,11 @@ pub fn player_list(conn: &Connection, scores: &str, moved: bool) -> Result<()> {
             "CREATE OR REPLACE TABLE player_list AS {select} ORDER BY pp.period_days, p.league_points DESC NULLS LAST"
         ))?;
     }
-    println!(
-        "  player_list: {} rows{} ({:.1?})",
-        count(conn, "player_list")?,
-        if moved {
-            ", the players computed again"
-        } else {
-            ""
-        },
-        t.elapsed()
+    tracing::info!(
+        rows = count(conn, "player_list")?,
+        moved,
+        elapsed = ?t.elapsed(),
+        "player_list"
     );
     Ok(())
 }
@@ -97,7 +93,7 @@ pub fn record_runs(db: &Db, runs: &[Run]) -> Result<Vec<String>> {
                 let median = (sorted[(sorted.len() - 1) / 2] + sorted[sorted.len() / 2]) / 2.0;
                 if r.ms > 2.0 * median {
                     let line = format!(
-                        "  warning: {} took {:.1} s ({}), {:.1}x the median of its last {} comparable passes ({:.1} s)",
+                        "{} took {:.1} s ({}), {:.1}x the median of its last {} comparable passes ({:.1} s)",
                         r.model,
                         r.ms / 1000.0,
                         r.outcome,
@@ -105,8 +101,8 @@ pub fn record_runs(db: &Db, runs: &[Run]) -> Result<Vec<String>> {
                         past.len(),
                         median / 1000.0
                     );
-                    println!("{line}");
-                    warnings.push(line);
+                    tracing::warn!("{line}");
+                    warnings.push(format!("  warning: {line}"));
                 }
             }
         }

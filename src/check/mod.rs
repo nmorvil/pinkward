@@ -199,7 +199,7 @@ pub fn run(root: &Path, config: &Path) -> Result<()> {
     let params = match &cfg {
         Ok(c) => Some(&c.params),
         Err(e) => {
-            println!("note: {e:#}; the names of the params are not checked");
+            tracing::warn!("{e:#}; the names of the params are not checked");
             None
         }
     };

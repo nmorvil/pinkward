@@ -156,10 +156,11 @@ pub(super) fn aggregate(
     } else {
         "every".into()
     };
-    println!(
-        "  metric_player: {} rows, {moved} players computed ({:.1?})",
-        count(conn, "metric_player")?,
-        t.elapsed()
+    tracing::info!(
+        rows = count(conn, "metric_player")?,
+        players = %moved,
+        elapsed = ?t.elapsed(),
+        "metric_player"
     );
 
     // Games of every player of `players` per role and champion, for every period (`player_champion_games`), and the
@@ -284,10 +285,10 @@ pub(super) fn aggregate(
         pcg_runs.reset(conn)?;
     }
     conn.execute_batch("DROP TABLE _pcg")?;
-    println!(
-        "  player_champion_metric: {} rows ({:.1?})",
-        count(conn, "player_champion_metric")?,
-        t.elapsed()
+    tracing::info!(
+        rows = count(conn, "player_champion_metric")?,
+        elapsed = ?t.elapsed(),
+        "player_champion_metric"
     );
 
     // Like the averages: only the players computed again, unless every one is.
@@ -326,10 +327,10 @@ pub(super) fn aggregate(
         ))?;
     }
     conn.execute_batch("DROP TABLE _match_start")?;
-    println!(
-        "  player_period: {} rows ({:.1?})",
-        count(conn, "player_period")?,
-        t.elapsed()
+    tracing::info!(
+        rows = count(conn, "player_period")?,
+        elapsed = ?t.elapsed(),
+        "player_period"
     );
     Ok(vec![mp_runs, pcm_runs, pcg_runs])
 }
@@ -371,10 +372,10 @@ pub(super) fn rank(conn: &Connection, periods: &[u32], longest: u32) -> Result<(
          ) r JOIN _ref_groups x USING (g)
          ORDER BY r.g, r.score;",
     )?;
-    println!(
-        "  metric_reference: {} rows ({:.1?})",
-        count(conn, "metric_reference")?,
-        t.elapsed()
+    tracing::info!(
+        rows = count(conn, "metric_reference")?,
+        elapsed = ?t.elapsed(),
+        "metric_reference"
     );
 
     // The percentiles of a player and role in one row per period, as tenths of a point in the
@@ -420,10 +421,10 @@ pub(super) fn rank(conn: &Connection, periods: &[u32], longest: u32) -> Result<(
         sources.join(" UNION ALL ")
     ))?;
     conn.execute_batch("SET preserve_insertion_order = false")?;
-    println!(
-        "  player_percentiles: {} rows ({:.1?})",
-        count(conn, "player_percentiles")?,
-        t.elapsed()
+    tracing::info!(
+        rows = count(conn, "player_percentiles")?,
+        elapsed = ?t.elapsed(),
+        "player_percentiles"
     );
     Ok(())
 }

@@ -55,7 +55,7 @@ measure() { # name budget command...
 
 echo "perf set: $PERF_SET, load $(cut -d' ' -f1-3 /proc/loadavg)"
 measure full "$BUDGET_FULL" "$bin" -c "$work/pinkward.toml" transform
-echo "  $(sed -n 's/^  stg_matches: \([0-9]*\) rows.*/\1 matches/p' "$work/full.log" | head -1)"
+echo "  $(sed -n 's/.*stg_matches: \([0-9]*\) rows.*/\1 matches/p' "$work/full.log" | head -1)"
 cp -al "$PERF_SET/held/." "$work/data/riot/"
 measure lot "$BUDGET_LOT" "$bin" -c "$work/pinkward.toml" transform
 measure nothing "$BUDGET_NOTHING" "$bin" -c "$work/pinkward.toml" transform
@@ -83,6 +83,6 @@ printf '%-10s %7d ms  budget %4s ms  %s\n' api "$worst" "$BUDGET_API_MS" \
     "$([ "$worst" -gt "$BUDGET_API_MS" ] && echo OVER || echo ok)" | tee -a "$work/report"
 
 if grep -q OVER "$work/report"; then
-    echo "over budget: look at PINKWARD_TRACE=1 output of the step above" >&2
+    echo "over budget: look at PINKWARD_TRACE=1 (or RUST_LOG=pinkward=debug) output of the step above" >&2
     exit 1
 fi

@@ -132,11 +132,11 @@ pub fn compact(cfg: &Config, db: &Db, per_file: usize) -> Result<()> {
                 swap_state(conn, &name, &originals)?;
                 remove(&riot, &originals)?;
                 merged += 1;
-                println!("  {}: {} lots → {name}", d.name, run.len());
+                tracing::info!(table = d.name, lots = run.len(), file = %name, "compacted lots");
             }
         }
         if merged > 0 {
-            println!("compacted {merged} runs");
+            tracing::info!(runs = merged, "compacted");
         }
         Ok(())
     })

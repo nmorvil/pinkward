@@ -267,7 +267,7 @@ pub fn build_stage(
             && !(pending && rank_due)
         {
             conn.execute_batch("DROP TABLE IF EXISTS _metric_new")?;
-            println!("  metrics: up to date");
+            tracing::info!("metrics: up to date");
             out.runs.push(Run { model: "metrics".into(), outcome: "skipped", ms: started.elapsed().as_secs_f64() * 1000.0, rows: None });
             return Ok(out);
         }
@@ -305,7 +305,11 @@ pub fn build_stage(
                     state_write(conn, "catalog_rows", rows_sig)?;
                 }
             }
-            println!("  metric_catalog: {} rows ({:.1?})", count(conn, "metric_catalog")?, t.elapsed());
+            tracing::info!(
+                rows = count(conn, "metric_catalog")?,
+                elapsed = ?t.elapsed(),
+                "metric_catalog"
+            );
             if metrics.is_empty() {
                 return Ok((vec![], true));
             }
@@ -333,7 +337,11 @@ pub fn build_stage(
                 ))
                 .context("adding to player_games")?;
             }
-            println!("  player_games: {} rows ({:.1?})", count(conn, "player_games")?, t.elapsed());
+            tracing::info!(
+                rows = count(conn, "player_games")?,
+                elapsed = ?t.elapsed(),
+                "player_games"
+            );
 
             let t = Instant::now();
             let mut runs = vec![];
@@ -571,16 +579,16 @@ pub fn build_stage(
             conn.execute_batch("DROP TABLE _mv_batch; DROP TABLE _mp_batch;")?;
             crate::transform::mark("metrics: inserted");
             let n_new = how.iter().filter(|h| matches!(h, How::New)).count();
-            println!(
-                "  metric_values: {} rows ({:.1?}; {} metrics from scratch, {} on {} new games, {} left as they were)",
-                count(conn, "metric_values")?,
-                t.elapsed(),
-                full.len(),
-                n_new,
-                new_matches,
-                metrics.len() - full.len() - n_new
+            tracing::info!(
+                rows = count(conn, "metric_values")?,
+                full = full.len(),
+                new_metrics = n_new,
+                new_games = new_matches,
+                kept = metrics.len() - full.len() - n_new,
+                elapsed = ?t.elapsed(),
+                "metric_values"
             );
-            println!("  metric_profile: {} rows", count(conn, "metric_profile")?);
+            tracing::info!(rows = count(conn, "metric_profile")?, "metric_profile");
 
             // The averages of a player only move with their games: unless a metric or a param changed, only the
             // players of the new games, and those with a game that left a period since the last pass, are
@@ -613,7 +621,10 @@ pub fn build_stage(
                 conn.execute_batch("DROP TABLE IF EXISTS _agg_players")?;
                 runs.push(Run { model: "ranking".into(), outcome: "full", ms: t.elapsed().as_secs_f64() * 1000.0, rows: Some(count(conn, "metric_reference")?) });
             } else {
-                println!("  ranking: kept, {} players to rank at the next one", count(conn, "_agg_players")?);
+                tracing::info!(
+                    players = count(conn, "_agg_players")?,
+                    "ranking kept until the next pass"
+                );
             }
             if stage.is_some() {
                 if all_new {
@@ -648,9 +659,15 @@ pub fn build_stage(
         let (runs, ranked) = res?;
         out.ranked = ranked;
         crate::transform::mark("metrics: done");
-        if std::env::var_os("PINKWARD_TRACE").is_some() {
+        if tracing::enabled!(tracing::Level::DEBUG) {
             for r in &runs {
-                println!("    [trace] {}: {} {:.0} ms, {} rows", r.model, r.outcome, r.ms, r.rows.unwrap_or(0));
+                tracing::debug!(
+                    model = %r.model,
+                    outcome = %r.outcome,
+                    ms = r.ms,
+                    rows = r.rows.unwrap_or(0),
+                    "trace"
+                );
             }
         }
         out.runs.extend(runs);

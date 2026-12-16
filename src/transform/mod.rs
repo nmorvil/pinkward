@@ -27,11 +27,9 @@ pub use run::{run, run_once};
 
 use std::time::Instant;
 
-/// `PINKWARD_TRACE=1`: prints `[trace] +<ms> <what>`, the time since the process started, at the steps of a pass.
+/// `debug` trace (`+<ms> <what>`): the time since the process started, at the steps of a pass.
 pub(crate) fn mark(what: &str) {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     let start = *START.get_or_init(Instant::now);
-    if std::env::var_os("PINKWARD_TRACE").is_some() {
-        println!("    [trace] +{} ms {what}", start.elapsed().as_millis());
-    }
+    tracing::debug!("+{} ms {what}", start.elapsed().as_millis());
 }

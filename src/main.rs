@@ -165,13 +165,31 @@ async fn wait_next_pass(cfg: &config::Config, key: Option<String>) {
     }
 }
 
+fn init_logging() {
+    use tracing_subscriber::EnvFilter;
+    let trace = std::env::var_os("PINKWARD_TRACE").is_some();
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        if trace {
+            EnvFilter::new("warn,pinkward=debug")
+        } else {
+            EnvFilter::new("warn,pinkward=info")
+        }
+    });
+    let json =
+        std::env::var("PINKWARD_LOG_FORMAT").is_ok_and(|v| v.trim().eq_ignore_ascii_case("json"));
+    let builder = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr);
+    if json {
+        builder.json().init();
+    } else {
+        builder.init();
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        .init();
+    init_logging();
     transform::mark("start");
     let cli = Cli::parse();
     if let Cmd::Check { dir } = &cli.cmd {
@@ -271,7 +289,7 @@ async fn main() -> Result<()> {
                     println!("{}", cells.join("\t"));
                 }
                 if rounds > 1 {
-                    eprintln!("{:.1?}", t.elapsed());
+                    tracing::info!(round, elapsed = ?t.elapsed(), "sql duration");
                 }
             }
             Ok(())
