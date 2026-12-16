@@ -4,7 +4,7 @@ Short answer: **yes, but modestly**. On 98,558 games from the collection (Diamon
 
 ## Data and method
 
-- **Dataset**: first 1,000 lots of `data/riot` (a Diamond+ collection, EUW) hard-linked into a working directory, computed with `pinkward transform`; `$BASE` (a performance set, 14,816 games) was used for the first attempt, but its `riot_league` history (9 h) does not allow the LP design and its per-role counts are too small (~100 judged players). The final set contains **98,558 games**, **985,580 player-game rows**, **51,007 players** and **58 oriented match-grain metrics** (out of 76 in the catalog). `riot_league` is taken whole from the collection, read-only: 172,646 players, from 12/13 18:46 to 12/15 01:22 (30.4 h).
+- **Dataset**: first 1,000 lots of `data/riot` (a Diamond+ collection, EUW) hard-linked into a working directory, computed with `pinkward transform`; `BASE` (the script's environment variable for a flat-tables directory; a performance set of 14,816 games was used for the first attempt) was used, but its `riot_league` history (9 h) does not allow the LP design and its per-role counts are too small (~100 judged players). The final set contains **98,558 games**, **985,580 player-game rows**, **51,007 players** and **58 oriented match-grain metrics** (out of 76 in the catalog). `riot_league` is taken whole from the collection, read-only: 172,646 players, from 12/13 18:46 to 12/15 01:22 (30.4 h).
 - **Time split**: `time` design: rating on games with `game_start < 2026-12-01` (61,504 games), target on games `>= 2026-12-01` (37,054 games), in the same role, with at least 10 games before and 10 after. Percentiles are **recomputed window by window** (reference: players of the role with at least 10 values in the window; rank = share strictly below + half of the ties), and the rating applies the engine's formula (renormalised weighted mean, coverage ≥ 0.5, shrinkage `k = 5` towards 50). Nothing from the target window enters the rating.
 - **LP design**: for each player, `t0` is the date of their first `riot_league` capture in the window (ranked solo Q ladder filtered); the rating uses games before this `t0`, the target is the change between the first and the last capture when they are at least 12 h apart: `d_lp = ladder(last) - ladder(first)` (continuous scale across divisions), `d_games`, `d_wr`. The argmax of `d_lp` never uses a game after `t0`. Players are split into two halves by `hash(player_id) % 2`: **all train/judge splits are made on half 1**, never on the same players used to choose the weights. For deriving automatic weights, half 0 is split again in two (`hash % 4`) and a metric is kept only if it is positive in both folds.
 - **Metrics**: Pearson correlation between the metric's percentile in window A and (i) future win rate in B (`r future WR`), (ii) win rate of the same window A (`r same window`), and stability = correlation between the percentiles of A and B for the same metric and the same role (players with ≥ 10 values in both windows). 95% CIs are given by Fisher transformation; the "ceiling" is an estimate of binomial noise (observed variance − mean binomial variance), capped at 0, hence coarse for roles with small counts.
@@ -14,10 +14,15 @@ Reproducible command (from the repository):
 
 ```bash
 cargo build --release
-env WORK=/tmp/validation LOTS=1000 KEEP=1 scripts/ratings-validation.sh
+env WORK="$PWD/validation-work" LOTS=1000 KEEP=1 scripts/ratings-validation.sh
 ```
 
-(The script hard-links the read-only collection, computes the base if it does not exist, writes the CSVs to `$WORK/out` and the SVGs to `docs/img`. `BASE=<dir of the riot_* tables> LEAGUE=<dir of the riot_league snapshots>` uses a performance set and the full LP history; `COLLECT=<data dir of a collection>` points to the collection.)
+(The script hard-links the read-only collection (`COLLECT`, default `data`), computes the base in its working
+directory `WORK` if it does not exist, writes the CSVs to `OUT` (default `$WORK/out`) and the SVGs to `IMG` (default
+`docs/img`). `BASE` (a flat-tables directory such as a performance set) takes a set whole instead of the first `LOTS`
+lots; `LEAGUE` (default `$WORK/data/riot/riot_league`) points to the ranked snapshots used for the LP target;
+`COLLECT` points to the collection's data directory; `LOTS`, `SPLIT`, `KEEP`, `MEMORY` and `PINKWARD_BIN` are the
+script's other environment variables, described at the top of `scripts/ratings-validation.sh`.)
 
 ## 1. Does the rating predict future win rate?
 
@@ -199,7 +204,7 @@ On all games (players with ≥ 20 games in their main role), `pred_stab` moderat
 
 ### Doubts and what remains
 
-- The 100,000-game set comes from the **first lots** of the collection (start of the crawl, 30-day histories): players read at the end of the window may have a truncated history, which probably slightly dampens the correlations and stability. A validation on a random sample of lots or on the full `$COLLECT` collection (a pass taking several minutes/hours, not done here) would confirm the figures.
+- The 100,000-game set comes from the **first lots** of the collection (start of the crawl, 30-day histories): players read at the end of the window may have a truncated history, which probably slightly dampens the correlations and stability. A validation on a random sample of lots or on the full collection (`COLLECT`, `data` by default), a pass taking several minutes/hours and not done here, would confirm the figures.
 - The **LP target** covers only ~30 h of captures, with players of different ranks and few games; the LP signal (`+0.06` to `+0.08`) remains to be confirmed over several days. The fact that `ladder0` negatively predicts the LP change is mechanical (regression to the mean) and should not be read as "being high makes you lose LP".
 - `pred`/`pred_stab` are derived on a single half: the metrics kept near the threshold (especially MIDDLE and UTILITY) are unstable. An automatic scheme in production should be regularised (ridge regression on percentiles or a redundancy penalty) and re-evaluated on several splits.
 - Correlations are descriptive: a metric such as `wp_wpa_per_min` or damage is partly computed from the same game as the window win rate; the time design avoids leakage into the next window, but does not prove causality (improving damage does not guarantee winning).

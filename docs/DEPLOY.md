@@ -35,6 +35,41 @@ DuckDB from source.
 Without Docker: `cargo build --release`, `cd web && npm ci && npm run build`, then
 `RIOT_API_KEY=... ./target/release/pinkward run` from the repository root (or `collect`, `transform`, `serve`).
 
+## Environment variables
+
+All environment variables read by Pinkward, Docker Compose, the front-end dev server and the scripts. See
+[`.env.example`](../.env.example) for a commented template; `docker-compose.yml` reads `.env` next to it.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `RIOT_API_KEY` | unset | Riot API key value; used when `RIOT_API_KEY_FILE` is unset, missing or empty. |
+| `RIOT_API_KEY_FILE` | unset (Docker image: `/run/secrets/riot_api_key`) | Path to a file holding the Riot API key. Read again at every collection pass; takes precedence over `RIOT_API_KEY` when the file exists and is not empty. |
+| `PINKWARD_PASSWORD` | empty (off) | Shared password for HTTP Basic authentication on the whole instance (front, API, `/api/health`). Any user name is accepted. |
+| `PINKWARD_NOW` | unset (current time) | Epoch microseconds used as "now" by the transform pass (periods, metrics, ratings), to compare two passes run at different times. |
+| `PINKWARD_TRACE` | unset | When set (e.g. `1`), prints transform timing and memory traces to stdout. |
+| `RUST_LOG` | `info` | Tracing filter (EnvFilter syntax). |
+| `PINKWARD_PORT` | `8080` | Host port published by `docker-compose.yml` (the container listens on 8080). |
+| `PINKWARD_API` | `http://127.0.0.1:8080` | Target of the `/api` proxy in `cd web && npm run dev`. |
+| `CARGO_BUILD_JOBS` | Cargo default | Parallel compilation jobs; lower it on machines with little memory (DuckDB is C++). |
+| `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD` | `1` in the Docker web build | Skips the Playwright browser download during `npm ci` when building the front end in Docker. |
+| `PINKWARD_BIN` | unset (scripts build a release binary) | Path to an already built binary used by `scripts/perf-check.sh` and the ratings study scripts. |
+| `PERF_SET` | `$HOME/pinkward-perf-set` | Frozen performance set directory (`scripts/perf-check.sh`, `scripts/perf-set.py`). |
+| `PERF_REQUIRED` | unset | When set, `scripts/perf-check.sh` fails instead of skipping if `PERF_SET` is missing. |
+| `BUDGET_FULL` | `60` | Full-pass budget in seconds for `scripts/perf-check.sh`. |
+| `BUDGET_LOT` | `5` | One-new-lot budget in seconds. |
+| `BUDGET_NOTHING` | `2` | Nothing-new budget in seconds. |
+| `BUDGET_API_MS` | `50` | Slowest measured API route budget in ms. |
+| `KEEP` | unset | Keeps the temporary work directory of `scripts/perf-check.sh` or the computed base of `scripts/ratings-validation.sh`. |
+| `WORK` | `$HOME/pw-wpa/impact` (impact), `$HOME/pinkward-ratings-validation` (validation) | Working directory of the ratings study scripts. |
+| `OUT` | `$WORK/out` | CSV output directory of the ratings study scripts. |
+| `IMG` | `docs/img` | Chart image output directory of `scripts/ratings-impact.sh`. |
+| `COLLECT` | `data` | Collection data directory that the ratings study scripts hard-link from (read-only). |
+| `LOTS` | `1000` | Number of first match lots the ratings study scripts take. |
+| `SPLIT` | `2026-12-05 00:00:00` (impact), `2026-12-01 00:00:00` (validation) | Time split of the ratings study scripts. |
+| `MEMORY` | `3GB` | DuckDB `memory_limit` in the configuration copied by the ratings study scripts. |
+| `BASE` | unset | Flat tables directory (such as a performance set) used whole by `scripts/ratings-validation.sh`. |
+| `LEAGUE` | `$WORK/data/riot/riot_league` | Ranked snapshot directory used as the LP target by `scripts/ratings-validation.sh`. |
+
 ## Sizing
 
 Measured on a 16-core server (AMD EPYC, 15 GB of RAM) with 1,070,000 games:
@@ -73,9 +108,9 @@ at 0.9 that is 18 req/s and 90 req/2 min. The sustained limit is the 2-minute wi
   Realistically expect **about 20,000–24,000 games/day per region** in steady state; a second region has its own
   per-region quota.
 
-**Key source.** `RIOT_API_KEY_FILE` takes precedence when the file exists and is non-empty; otherwise `RIOT_API_KEY`.
-The Docker image sets `RIOT_API_KEY_FILE=/run/secrets/riot_api_key`, and `docker-compose.yml` mounts `./secrets`
-there. Put the key in `.env` (`RIOT_API_KEY=...`) or in `secrets/riot_api_key` (recommended).
+**Key source.** Put the key in `secrets/riot_api_key` (recommended) or in `.env` (`RIOT_API_KEY=...`); see
+[Environment variables](#environment-variables) for the precedence. The Docker image sets
+`RIOT_API_KEY_FILE=/run/secrets/riot_api_key`, and `docker-compose.yml` mounts `./secrets` there.
 
 **Replacing the key without a restart.** The key is read again at the start of every collection pass, and a sleeping
 loop checks it every 10 seconds. Overwrite `secrets/riot_api_key` **in place** (truncate, do not replace the file
@@ -91,22 +126,14 @@ in `.env` requires `docker compose up -d` (recreate the container).
 
 **Refused key.** On HTTP 401/403 the pass stops at once (no further request is sent with that key), the error is
 logged and the collection is paused; the transform, the API and the front continue normally. The key state is in
-`GET /api/health`:
-
-```json
-{ "ok": true, "riot_key": { "state": "valid", "since": "2026-12-15T00:10:00Z" } }
-```
-
-`state` is `valid`, `missing` (no key) or `refused`; `since` is when that state was first seen by this process.
-Replace the key file to resume.
-
-`GET /api/health` also reports the transform pass (`transform.last_ok_at`) and the last pass that ranked the players
-again (`transform.last_ranked_at`, the references, percentiles and ratings; see `docs/ARCHITECTURE.md`).
+`GET /api/health` under `riot_key`, whose payload and states are documented in the
+[health reference](ARCHITECTURE.md#get-apihealth). Replace the key file to resume.
 
 ## Protected access (optional)
 
-Set `PINKWARD_PASSWORD` (in `.env`) to require HTTP Basic authentication on the whole instance (front, API and
-`/api/health`); leave it empty to disable. The user name is ignored, the password is the shared one:
+Set `PINKWARD_PASSWORD` (in `.env`; see [Environment variables](#environment-variables)) to require HTTP Basic
+authentication on the whole instance (front, API and `/api/health`); leave it empty to disable. The user name is
+ignored, the password is the shared one:
 
 ```sh
 # .env

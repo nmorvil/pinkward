@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Everything to run before merging: formatting, lints, tests, the SQL/TOML validator and the performance check.
+# Everything to run before merging: formatting, lints, tests, the SQL/TOML validator, the performance check and the
+# web format, unit tests and end-to-end tests.
 # Run from anywhere. Cargo reads CARGO_BUILD_JOBS (e.g. 6 on a machine with little memory: DuckDB is C++).
 set -euo pipefail
 export LC_ALL=C
@@ -26,8 +27,9 @@ bin="$target_dir/release/pinkward"
 echo "== perf-check"
 PINKWARD_BIN="$bin" "$root/scripts/perf-check.sh"
 
-echo "== web unit tests and e2e"
+echo "== web format, unit tests and e2e"
 (cd web && { [ -d node_modules ] || npm install --no-audit --no-fund; })
+(cd web && npm run fmt:check)
 (cd web && npm test)
 (cd web && npm run e2e)
 

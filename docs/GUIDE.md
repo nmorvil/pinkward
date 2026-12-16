@@ -18,6 +18,9 @@ export RIOT_API_KEY=RGAPI-...
 ./target/release/pinkward serve       # API and interface on 0.0.0.0:8080
 ```
 
+Environment variables (`RIOT_API_KEY`, `RIOT_API_KEY_FILE`, `PINKWARD_PASSWORD`...) are listed in
+[`docs/DEPLOY.md`](DEPLOY.md#environment-variables).
+
 `pinkward transform --watch` recomputes on every change of `transforms/`, `metrics/`, `ratings/` or
 `pinkward.toml`: keep it open while editing.
 
@@ -43,16 +46,22 @@ A match-grain metric returns one row per player and match with the columns `play
 `value` (integer keys: use `player_id` and `match_key`, not `puuid` and `match_id`). A player-grain metric adds
 `-- grain: player` and returns one row per player: `player_id`, `role`, `value`, `games`.
 
-The header:
+The header is the block of leading `-- key: value` comment lines at the top of the file. Each key is a single
+word and can appear once; `check` refuses unknown or duplicate keys, wrong values, empty `label` or `short`, and
+translation keys such as `label.fr` (translations go in `i18n/<lang>.toml`). A comment whose first word contains a
+space (for example `-- Gold lead at 15: ...`) is prose, not a header.
 
 | Key | Meaning |
 |---|---|
-| `label`, `short`, `description` | texts in the interface; `short` defaults to `label` |
-| `direction` | `higher` (default), `lower`, or `none` (no good side: no colour, no rating) |
-| `unit` | any text written after the value: the interface formats `%`, `count`, `CS`, `CS/min`, `damage/gold`, `deaths`, `gold`, `/min`, `pts`, `pts/min`, `s` and `XP`, and writes any other unit as it is (`unit.<unit>` in `web/src/i18n/lang/*/ui.ts` translates it) |
-| `category` | required: one of the ids of `metrics/categories.toml` (`lane`, `combat`, `survival`, `objectives`, `vision`, `economy`, `profile`, `impact` as shipped) |
-| `featured` | `true` puts it in the overview and at the front of its category's columns |
-| `grain` | `match` (default) or `player` |
+| `label` | Name in the interface. Defaults to the metric's file name; cannot be empty. |
+| `short` | Abbreviated label for tables and charts. Defaults to `label`; cannot be empty. |
+| `description` | Text shown with the metric in the interface. Defaults to empty. |
+| `direction` | `higher` (default), `lower`, or `none`. Which way is good: the percentile is inverted for `lower`; with `none` the metric has no good side (the time of the first back, champion pool size, damage taken...), its percentile is still its position in the distribution, the interface neither colours it nor ranks it as a strength or weakness, and a rating cannot weigh it. The legacy `higher_is_better` boolean is still read when `direction` is absent (`true` = higher, `false` = lower). |
+| `unit` | Text written after the value. Any text is accepted; the interface formats `%`, `count`, `CS`, `CS/min`, `damage/gold`, `deaths`, `gold`, `/min`, `pts`, `pts/min`, `s` and `XP`, and writes any other unit as it is (`unit.<unit>` in `web/src/i18n/lang/*/ui.ts` translates it). Defaults to empty. |
+| `category` | Required: one of the ids of `metrics/categories.toml` (`lane`, `combat`, `survival`, `objectives`, `vision`, `economy`, `profile`, `impact` as shipped). It groups metrics in the interface, in the order of that file. |
+| `featured` | `true` or `false` (default `false`). Featured metrics sort first in their category's columns; the first featured metric of each category (catalog order) is the category's column in the scouting overview; featured match-grain metrics are averaged per champion for the player sheet's champion pool. |
+| `grain` | `match` (default) or `player`; chooses the returned columns above. |
+| `higher_is_better` | Legacy boolean (`true` or `false`), read only when `direction` is absent: `true` is `higher`, `false` is `lower`. Prefer `direction`. |
 
 English is the base text; translations live in `i18n/<lang>.toml` (see "Translate" below).
 
@@ -72,14 +81,15 @@ Validate, then compute:
 ./target/release/pinkward transform
 ```
 
-`check` prints `ok: 44 models, 77 metrics, 2 ratings in ...` (your lab's counts) and refuses unknown headers, unknown
-`direction`/`category`/`unit` values, a metric that does not mention its output columns, or an unknown `getvariable()`
-name, with the file and line. `transform` runs the same check at the start of every pass.
+`check` prints `ok: <n> models, <n> metrics, <n> ratings in <elapsed>` and refuses unknown headers, unknown values
+of `direction`, `category`, `featured`, `grain` or `higher_is_better`, a metric that does not mention its output
+columns, or an unknown `getvariable()` name, with the file and line. `transform` runs the same check at the start of
+every pass.
 
 In the interface, a player's sheet lists KDA under "All the metrics" with its value and percentile, and `/api/metrics`
 lists it in the catalog. The Scouting screen's `Combat` category shows up to 8 metric columns, featured ones first
-(`featured: true` puts KDA at the front of the category and in the overview); `/api/players?sort=kda` sorts by it in
-any case. On the tests' fixture games, `puuid-1` (top) gets `(1 + 2) / 2 = 1.5` KDA.
+(`featured: true` sorts it among the category's featured metrics); `/api/players?sort=kda` sorts by it in any case.
+On the tests' fixture games, `puuid-1` (top) gets `(1 + 2) / 2 = 1.5` KDA.
 
 Add its expected average to `tests/metrics.toml` (see "Check nothing broke" below) so a later change to the query or
 the fixtures cannot alter it silently.
@@ -221,7 +231,7 @@ block, delete it to remove the block, or add one:
 
 ```ts
 // a second metric grid, with the vision metrics only
-{ key: "vision", view: ({ entries, h }) => AllMetrics(h, entries.filter((e) => e.m.category === "vision")) }
+{ key: "vision", view: ({ entries, h, o }) => AllMetrics(h, entries.filter((e) => e.m.category === "vision"), o.categories) }
 ```
 
 A block is a function of plain data: anything of `web/src/ui/` fits in it (see the blocks already there, such as
@@ -292,9 +302,10 @@ It runs, in order:
 4. `pinkward check` — the SQL/TOML validator;
 5. `scripts/perf-check.sh` — the frozen performance set with its budgets (full pass, one new
    lot, nothing new, API latency); skipped when there is no set, make yours once with `scripts/perf-set.py`;
-6. `npm test` in `web/` — unit tests of the front's logic (vitest and `@effect/vitest`): the derived values, the
+6. `npm run fmt:check` in `web/` — front end formatting (dprint);
+7. `npm test` in `web/` — unit tests of the front's logic (vitest and `@effect/vitest`): the derived values, the
    addresses, the `Api` service against the mock and fake transports;
-7. `npm run e2e` in `web/` — Playwright end-to-end tests of the built front on the mock (`?mock=1`): main journeys,
+8. `npm run e2e` in `web/` — Playwright end-to-end tests of the built front on the mock (`?mock=1`): main journeys,
    console errors and horizontal overflow at 390 and 1440 px (under a minute, no API or network needed).
    `node scripts/perf.mjs <label>` after a build times the main interactions and takes screenshots, to compare two
    versions.

@@ -4,11 +4,11 @@ Pinkward is an open source scouting lab for League of Legends SoloQ.
 `docker compose up` runs a complete instance that keeps itself up to date.
 Teams and clubs can fork it and make it their own: SQL transforms, metrics and the interface.
 
-Diagram and known limits: `docs/architecture.html`. UI library: `docs/ui.md`.
+UI library: [`docs/ui.md`](ui.md). Documentation index: [`docs/README.md`](README.md).
 
 ## Principles
 
-- **One Rust binary**, `pinkward`, with subcommands: `collect`, `transform`, `serve`, `run` (all three, forever), `compact` (merges runs of Parquet lots, see below; `run` and `collect --watch` do it themselves), `leagues` (lists the configured leagues now), `prune` (removes the games with no player of those leagues).
+- **One Rust binary**, `pinkward`, with subcommands for collection, transforms, the API, maintenance and erasure: see the [commands table](../README.md#commands).
 - **No JSON is stored.** Every Riot response is flattened in Rust as it is collected, then written as zstd Parquet, one flat table per lot. Everything can be recomputed from these tables without calling the API again.
 - **Transforms are SQL files run by DuckDB.** The Rust code knows nothing about what Riot's fields mean: it collects, flattens, stores, then runs the SQL.
 - **A single process writes to DuckDB.** Collection, transforms and the API run in the same process.
@@ -135,26 +135,10 @@ Riot names a player by a 78-character `puuid` and a match by a string (`EUW1_761
 
 ## Metrics (`metrics/`)
 
-One file per metric. It returns one row per player and match, with the columns `player_id`, `match_key`, `role`, `value` (see "Integer keys"). The header describes it:
+One file per metric, `metrics/<name>.sql`: one row per player and match with `player_id`, `match_key`, `role`, `value` (see "Integer keys"), or, with `-- grain: player`, one row per player with `player_id`, `role`, `value`, `games`. The header keys (`label`, `short`, `description`, `direction`, `unit`, `category`, `featured`, `grain`), the columns each grain returns and the checks made by `check` are specified in [`docs/GUIDE.md`](GUIDE.md#1-add-a-metric).
 
-```sql
--- label: Gold diff at 15
--- short: GD@15
--- description: Player gold minus lane opponent gold at 15:00 (bot lane compared as a duo)
--- direction: higher
--- unit: gold
--- category: lane
--- featured: true
-SELECT ...
-```
-
-- `short`: abbreviated label for tables and charts (default: `label`).
 - Translations are not in the metric file: `i18n/<lang>.toml` (`[metrics.<name>]`: `label`, `short`, `description`) holds each language's texts for every metric, rating (`[ratings.<name>]`) and category (`[categories]`), the file name being the language tag (`fr`, `pt-br`...). Adding a language is adding a file. Every missing text falls back to the English one (a translated `label` stands in for `short` when the metric has no `short` of its own). The lines naming a metric are not part of what it computes, so fixing a text computes no metric again.
-- `direction`: `higher` (default), `lower`, or `none`. Which way is good: the percentile is inverted for `lower`. With `none` the metric has no good side (the time of the first back, the champion pool size, damage taken...): the percentile is still the position in the distribution (higher value, higher percentile), and the interface neither colours it nor ranks it as a strength or a weakness. The former `-- higher_is_better: true|false` is still read when `direction` is absent.
-- `category` (required) groups metrics in the interface: one of the ids of `metrics/categories.toml`, whose order is the order of the interface. A club adds its own there.
-- `featured: true` marks one or two headline metrics per category: the columns of the scouting overview.
-
-A metric file can also set `-- grain: player` (default `match`). It then returns one row per player, `player_id, role, value, games`, where `games` is the number of games the value rests on (profile metrics such as pool size or tilt cannot be computed game by game). Those metrics have no date per game: they exist for the longest period only (see below).
+- Player-grain metrics have no date per game: they exist for the longest period only (see below).
 
 Computations shared by several metrics belong in models of `transforms/profile/` (`prof_games`, `prof_sessions`, `prof_team_lead`...), and every threshold in `[params]`, read with `getvariable()`.
 
@@ -262,13 +246,15 @@ The state of the process, for a container health check or a glance (never cached
                "last_new_matches": 1840, "key_refused": false, "paused_for_disk": false },
   "transform": { "last_ok_at": "…", "last_ok_secs": 41, "running_since": null, "last_error": null, "last_error_at": null,
                  "last_ranked_at": "…" },
-  "disk": { "free_gb": 96.4, "min_free_gb": 10 }
+  "disk": { "free_gb": 96.4, "min_free_gb": 10 },
+  "riot_key": { "state": "valid", "since": "2026-12-15T08:00:00Z" }
 }
 ```
 
 - `problems`: any of `riot_key_refused`, `collection_paused_low_disk`, `last_collection_failed`, `last_transform_failed`. An error stays until a pass of the same kind succeeds.
 - Times are UTC, durations in seconds. A pass in progress has `running_since`.
 - The passes are those of the process serving the API: `run` fills both halves; `serve` alone runs none, and shows the last transform pass recorded in the database. `transform.last_ok_at` is read from the database at startup, so a restart keeps the last successful pass (not its duration). `transform.last_ranked_at` is the end of the last pass that ranked the players again (references, percentiles, ratings; null if none), read from the `ranking` runs of `_run_stats` at startup.
+- `riot_key` is the state of the Riot API key as this process last saw it: `state` is `valid`, `missing` (no key) or `refused` (Riot answered 401/403), and `since` is when that state was first seen. It is `null` until this process has collected. Replace the key file to resume.
 
 ### `GET /api/metrics`
 

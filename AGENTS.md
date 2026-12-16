@@ -6,11 +6,11 @@ If `AGENTS.local.md` exists, read it too: it describes the local environment and
 
 ## Commands
 
-- Before every merge: `scripts/check-all.sh` (fmt, clippy, tests, validator, `perf-check`, web e2e).
+- Before every merge: `scripts/check-all.sh` (fmt, clippy, tests, validator, `perf-check`, web format, web unit tests, web e2e).
 - Rust: `cargo build`, `cargo test`, `cargo clippy --all-targets` (no warnings), `cargo fmt`.
 - The first build compiles DuckDB from source (`duckdb` crate, `bundled` feature): it is long and memory hungry. Limit parallel jobs (`CARGO_BUILD_JOBS=6`) on machines with less than 16 GB of RAM.
 - Front end: `cd web && npm ci && npm run build`; `npm run fmt` formats it.
-- Validate the SQL/TOML files alone (milliseconds, no data computed): `pinkward check` (`transform` runs it at the start of every pass).
+- Validate the SQL/TOML files alone (milliseconds, no data computed): `./target/release/pinkward check` (`transform` runs it at the start of every pass).
 
 ## Rules
 
