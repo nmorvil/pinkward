@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Front end: Vite build of web/ (the API serves web/dist).
-FROM node:22-bookworm-slim AS web
+FROM node:26-bookworm-slim AS web
 WORKDIR /web
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 COPY web/package.json web/package-lock.json ./
