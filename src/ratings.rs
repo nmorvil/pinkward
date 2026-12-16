@@ -547,7 +547,6 @@ mod tests {
             );
             // a rating without a role of its own for the five roles of the game must still rate every role
             assert!(!r.common.is_empty(), "{} has no common weights", r.name);
-            assert!(r.i18n.contains_key("fr"), "{} has no French texts", r.name);
         }
     }
 

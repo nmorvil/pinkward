@@ -223,9 +223,10 @@ Every displayed text comes from one typed dictionary: `web/src/i18n/lang/en/` (E
 it calls `t("key", { param })`. Numbers and dates follow the language (`num(n, decimals)`, `date(d)` in
 `i18n/index.ts`, built on `Intl`).
 
-**Adding a language**: copy `web/src/i18n/lang/fr/` to a new folder (for example `lang/de/`), set
-`locale: "de-DE"` in its `index.ts` and translate the values. Each shard is typed against its English twin, so the
-compiler lists any missing or extra key. Nothing else to touch: every folder of `lang/` registers itself. The language
+**Adding a language**: Pinkward ships in English only. Copy `web/src/i18n/lang/en/` to a new folder (for example
+`lang/de/`), set `locale: "de-DE"` in its `index.ts` and translate the values; type each shard against its English
+twin (`export const ui: Record<keyof typeof En, string> = { ... }`, with `import type { ui as En } from "../en/ui.ts"`,
+and `messages` of `index.ts` as `Messages`), so that the compiler lists any missing or extra key. Nothing else to touch: every folder of `lang/` registers itself. The language
 is chosen at start-up: `?lang=de-DE` in the address, else the instance's default, `DEFAULT_LANGUAGE` in `web/src/project.ts` (`en`). The names of metrics,
 ratings and categories come from the API, translated in the root `i18n/` folder (see `docs/GUIDE.md`).
 

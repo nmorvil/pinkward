@@ -70,21 +70,10 @@ fn every_metric_file_declares_its_direction() {
             m.name
         );
         assert!(!m.sql.contains("higher_is_better"), "{}", m.name);
-        // every shipped metric is in French, with texts of its own
-        let fr = m
-            .i18n
-            .get("fr")
-            .unwrap_or_else(|| panic!("{} has no French texts", m.name));
+        // every shipped metric names itself: a label of its own, a short form and a description
         assert!(
-            [&fr.label, &fr.short, &fr.description]
-                .iter()
-                .all(|t| !t.is_empty()),
+            m.label != m.name && !m.short.is_empty() && !m.description.is_empty(),
             "{}",
-            m.name
-        );
-        assert_ne!(
-            fr.description, m.description,
-            "{} is not translated",
             m.name
         );
     }

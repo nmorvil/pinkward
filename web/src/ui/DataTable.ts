@@ -16,7 +16,7 @@ import { Schema } from "effect"
 import { Icon } from "./Icon.ts"
 import { EmptyState, SkeletonBar } from "./States.ts"
 import "./DataTable.css"
-import { t } from "../i18n/index.ts"
+import { locale, t } from "../i18n/index.ts"
 
 export interface Column<R> {
   readonly key: string
@@ -141,7 +141,7 @@ const sortRows = (
     if (b.v === null) return -1
     const cmp = typeof a.v === "number" && typeof b.v === "number"
       ? a.v - b.v
-      : String(a.v).localeCompare(String(b.v), "fr")
+      : String(a.v).localeCompare(String(b.v), locale())
     return cmp * sign
   })
   const sorted = keyed.map((x) => x.row)

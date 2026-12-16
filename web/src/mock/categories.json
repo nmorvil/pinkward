@@ -1,74 +1,34 @@
 [
   {
     "id": "lane",
-    "label": "Lane",
-    "i18n": {
-      "fr": {
-        "label": "Lane"
-      }
-    }
+    "label": "Lane"
   },
   {
     "id": "combat",
-    "label": "Combat",
-    "i18n": {
-      "fr": {
-        "label": "Combat"
-      }
-    }
+    "label": "Combat"
   },
   {
     "id": "survival",
-    "label": "Survival",
-    "i18n": {
-      "fr": {
-        "label": "Survie"
-      }
-    }
+    "label": "Survival"
   },
   {
     "id": "objectives",
-    "label": "Objectives",
-    "i18n": {
-      "fr": {
-        "label": "Objectifs"
-      }
-    }
+    "label": "Objectives"
   },
   {
     "id": "vision",
-    "label": "Vision",
-    "i18n": {
-      "fr": {
-        "label": "Vision"
-      }
-    }
+    "label": "Vision"
   },
   {
     "id": "economy",
-    "label": "Economy",
-    "i18n": {
-      "fr": {
-        "label": "Économie"
-      }
-    }
+    "label": "Economy"
   },
   {
     "id": "profile",
-    "label": "Profile",
-    "i18n": {
-      "fr": {
-        "label": "Profil"
-      }
-    }
+    "label": "Profile"
   },
   {
     "id": "impact",
-    "label": "Impact",
-    "i18n": {
-      "fr": {
-        "label": "Impact"
-      }
-    }
+    "label": "Impact"
   }
 ]

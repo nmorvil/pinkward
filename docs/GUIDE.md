@@ -252,8 +252,9 @@ source.
 The interface has two kinds of text, each in one place per language:
 
 - **What the server sends** (metric, rating and category names): `i18n/<lang>.toml`, the file name being the
-  language tag (`fr`, `pt-br`). `i18n/fr.toml` is complete; copy it to start a language. A missing entry falls back
-  to the English text of the metric's header, the rating's file or `metrics/categories.toml`:
+  language tag (`fr`, `pt-br`). Pinkward ships in English only: the folder holds a README (with an example) until you add a language.
+  A missing entry falls back to the English text of the metric's header, the rating's file or
+  `metrics/categories.toml`, so a language can be translated a few names at a time:
 
   ```toml
   [categories]
@@ -272,7 +273,7 @@ The interface has two kinds of text, each in one place per language:
   languages and formats".
 
 The interface is in `DEFAULT_LANGUAGE` (`web/src/project.ts`, English) unless the address asks for another language:
-`?lang=fr`.
+`?lang=<tag>`.
 
 ## 8. Check nothing broke
 

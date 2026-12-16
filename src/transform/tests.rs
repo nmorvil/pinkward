@@ -373,7 +373,7 @@ fn full_pipeline_on_fixtures() {
             .0
             .len()
     );
-    // the French texts of the shipped metrics and ratings reach the API
+    // the catalog reaches the API in English, the language shipped (no `i18n/` folder: no translation)
     let cat = db.with(serve::metric_catalog).unwrap();
     let gd = cat
         .as_array()
@@ -382,8 +382,7 @@ fn full_pipeline_on_fixtures() {
         .find(|m| m["metric"] == "gold_diff_15")
         .unwrap();
     assert_eq!(gd["label"], "Gold diff at 15");
-    assert_eq!(gd["i18n"]["fr"]["label"], "Écart d'or à 15");
-    assert_eq!(gd["i18n"]["fr"]["short"], "GD@15");
+    assert!(gd.get("i18n").is_none(), "{gd}");
     let ratings = db.with(serve::rating_catalog).unwrap();
     let overall = ratings
         .as_array()
@@ -391,8 +390,8 @@ fn full_pipeline_on_fixtures() {
         .iter()
         .find(|r| r["rating"] == "overall")
         .unwrap();
-    assert_eq!(overall["i18n"]["fr"]["label"], "Note Pinkward");
-    // the categories, in the order of metrics/categories.toml, translated
+    assert!(!overall["label"].as_str().unwrap().is_empty());
+    // the categories, in the order of metrics/categories.toml
     let categories = db.with(serve::category_catalog).unwrap();
     assert_eq!(categories[0]["id"], "lane");
     assert_eq!(categories[0]["label"], "Lane");
@@ -402,7 +401,7 @@ fn full_pipeline_on_fixtures() {
         .iter()
         .find(|c| c["id"] == "survival")
         .unwrap();
-    assert_eq!(survival["i18n"]["fr"]["label"], "Survie");
+    assert_eq!(survival["label"], "Survival");
 
     // second pass: nothing new, nothing is duplicated
     run_once(&cfg, &db, &root.join("transforms"), &root.join("metrics")).unwrap();

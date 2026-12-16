@@ -1,4 +1,4 @@
-// English: the reference dictionary. Other languages are typed against it (see `../fr/index.ts`).
+// English: the reference dictionary. Other languages are folders next to it, typed against it (see `docs/ui.md`).
 // The dictionary is split by area; each language folder has the same shards with the same keys.
 import { charts } from "./charts.ts"
 import type { kit } from "./kit.ts"
