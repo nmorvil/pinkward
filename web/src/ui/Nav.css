@@ -13,7 +13,7 @@
   border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg); color: var(--ink-3);
   transition: border-color var(--t-fast), color var(--t-fast);
 }
-.ui-sidebar-search:hover { border-color: #3a3b40; color: var(--ink-2); }
+.ui-sidebar-search:hover { border-color: var(--line-hover); color: var(--ink-2); }
 .ui-sidebar-search-label { flex: 1; text-align: left; }
 .ui-sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s4); padding-top: var(--s2); }
 .ui-sidebar-section { display: flex; flex-direction: column; gap: 1px; }

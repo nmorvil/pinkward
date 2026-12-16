@@ -1,10 +1,11 @@
 .ui-dt { contain: layout paint style; height: 100%; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); overflow: hidden; }
 .ui-dt-scroll { contain: layout paint; flex: 1; min-height: 0; overflow: auto; position: relative; overscroll-behavior: contain; }
 .ui-dt-scroll:focus-visible { outline: none; box-shadow: none; }
-.ui-dt:has(.ui-dt-scroll:focus-visible) { border-color: rgb(255 255 255 / 0.35); box-shadow: var(--ring); }
+.ui-dt:has(.ui-dt-scroll:focus-visible) { border-color: var(--focus-border-soft); box-shadow: var(--ring); }
 
 .ui-dt-table { table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--text-md); width: 100%; min-width: calc(var(--dt-first, var(--dt-first-w)) + var(--dt-rest)); }
-/* The columns of a large screen (`from`) and the phone's come and go here; the table's minimum width follows. */
+/* The columns of a large screen (`Column.from` in `DataTable.ts`, `FROM` in `screens/scouting.ts`) and the phone's
+   come and go here; the table's minimum width follows. Keep these two widths in step with `Column.from`. */
 @media (min-width: 1500px) { .ui-dt-table { min-width: calc(var(--dt-first, var(--dt-first-w)) + var(--dt-rest-1500)); } }
 @media (min-width: 1800px) { .ui-dt-table { min-width: calc(var(--dt-first, var(--dt-first-w)) + var(--dt-rest-1800)); } }
 @media (max-width: 1499px) { .dt-from-1500, .dt-from-1800 { display: none; } }
@@ -63,7 +64,7 @@
 .ui-dt-empty { position: sticky; left: 0; padding: var(--s8) 0; }
 
 /* Phone: the player takes less room, the rest scrolls horizontally. */
-@media (max-width: 700px) {
+@media (max-width: 600px) {
   .ui-dt { --dt-first: 138px; --dt-slim: 76px; }
   .ui-dt-table { min-width: calc(var(--dt-first) + var(--dt-rest-sm) + var(--dt-slim-n) * var(--dt-slim)); }
   .dt-no-phone { display: none; }

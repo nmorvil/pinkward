@@ -1,6 +1,6 @@
 // The table: Pinkward's most important component.
 //
-// - Virtualized: only the visible rows are in the DOM (fixed height, 32 px), so 5,000
+// - Virtualized: only the visible rows are in the DOM (fixed height, `--row-h`), so 5,000
 //   rows scroll smoothly. Scrolling comes from @effect/ui-kit's VirtualList.
 // - Sticky headers (and optional column groups), frozen first column.
 // - Sort on header click (the sort is memoized: the same sort is not recomputed).
@@ -13,6 +13,7 @@ import { UiSchema } from "@effect/ui"
 import { VirtualList, VirtualListScrollTarget } from "@effect/ui-kit"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
+import { tok } from "./chart/token.ts"
 import { Icon } from "./Icon.ts"
 import { EmptyState, SkeletonBar } from "./States.ts"
 import "./DataTable.css"
@@ -33,7 +34,7 @@ export interface Column<R> {
   readonly value?: (row: R) => number | string | null
   /** With `remote` rows: the column can be sorted although the table does not hold the values. */
   readonly sortable?: boolean
-  /** Shown only from this viewport width (px): the extra columns of a large screen. */
+  /** Shown only from this viewport width (px): the extra columns of a large screen. `DataTable.css` mirrors these. */
   readonly from?: 1500 | 1800
   /** Not shown on a phone. */
   readonly hideOnPhone?: boolean
@@ -49,9 +50,6 @@ export interface Column<R> {
 export interface TableRow {
   readonly id: string
 }
-
-// On touch screens the row becomes 40 px (see `--row-h` in tokens.css): the virtualization must know.
-const ROW_HEIGHT = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 40 : 32
 
 // Rows and columns are page values, not serializable data: `Schema.Any`.
 const Props = Schema.Struct({
@@ -114,6 +112,8 @@ export const pointerOnRow = () => lastOnRow
 
 /** The end is near when the first visible row is this close to the last one. */
 const END_MARGIN = 30
+const NAV_KEYS: ReadonlyArray<string> = ["ArrowDown", "ArrowUp", "j", "k", "PageDown", "PageUp", "Home", "End", "Enter"]
+const PAGE_ROWS = 12
 
 const sortedCache = new WeakMap<object, Map<string, ReadonlyArray<TableRow>>>()
 
@@ -308,12 +308,13 @@ const DataTableBase = Html.component({
     const grouped = groups.some((g) => g.label !== "")
     const rowId = (i: number) => h.id("row", i)
     const empty = !p.loading && rows.length === 0
+    const rowHeight = tok("--row-h")
 
     return h.div.class("ui-dt").children(
       VirtualList(h, {
         props: {
           count: p.loading === true ? 0 : rows.length,
-          itemSize: ROW_HEIGHT,
+          itemSize: rowHeight,
           measure: false,
           overscan: 3,
           firstPosition: grouped ? 3 : 2,
@@ -330,13 +331,11 @@ const DataTableBase = Html.component({
         view: (vl) =>
           vl.viewport(
             h.div.class("ui-dt-scroll")
-              .attr("role", "application")
               .attr("aria-label", p.label)
               .attr("aria-activedescendant", rows.length > 0 ? rowId(model.active) : undefined)
               .on("keydown", ({ composing, ctrl, key, meta, alt }) =>
-                !composing && !ctrl && !meta && !alt &&
-                  ["ArrowDown", "ArrowUp", "j", "k", "PageDown", "PageUp", "Home", "End", "Enter"].includes(key)
-                  ? M.PressedKey({ key, page: 12 })
+                !composing && !ctrl && !meta && !alt && NAV_KEYS.includes(key)
+                  ? M.PressedKey({ key, page: PAGE_ROWS })
                   : undefined, { preventDefault: true })
           ).children(
             vl.table(
@@ -379,15 +378,23 @@ const DataTableBase = Html.component({
                     return !sortable
                       ? th.children(h.span.class("ui-dt-label").children(c.label))
                       : th.children(
-                        h.button.attr("type", "button").class(sorted ? "ui-dt-sort on" : "ui-dt-sort").attr(
-                          "tabindex",
-                          "-1"
-                        ).on("click", M.ClickedSort({ key: c.key })).children(
-                          h.span.class("ui-dt-label").children(c.label),
-                          h.span.class("ui-dt-arrow").children(
-                            sorted ? Icon(h, model.sort!.desc ? "arrow-down" : "arrow-up", { size: 12 }) : false
+                        h.button.attr("type", "button").class(sorted ? "ui-dt-sort on" : "ui-dt-sort")
+                          .on("click", M.ClickedSort({ key: c.key }))
+                          .on("keydown", ({ composing, ctrl, key, meta, alt }) => {
+                            if (composing || ctrl || meta || alt) {
+                              return undefined
+                            }
+                            if (key === "Enter" || key === " ") {
+                              return M.ClickedSort({ key: c.key })
+                            }
+                            return NAV_KEYS.includes(key) ? M.PressedKey({ key, page: PAGE_ROWS }) : undefined
+                          }, { preventDefault: true })
+                          .children(
+                            h.span.class("ui-dt-label").children(c.label),
+                            h.span.class("ui-dt-arrow").children(
+                              sorted ? Icon(h, model.sort!.desc ? "arrow-down" : "arrow-up", { size: 12 }) : false
+                            )
                           )
-                        )
                       )
                   })
                 )
@@ -396,7 +403,9 @@ const DataTableBase = Html.component({
                 ? h.tbody.attr("aria-busy", "true").children(
                   Array.from({ length: 14 }, (_, i) =>
                     h.tr.key(`s${i}`).class("ui-dt-skel").children(
-                      columns.map((c) => h.td.key(c.key).children(SkeletonBar(h, 40 + ((i * 17 + c.width) % 45))))
+                      columns.map((c) =>
+                        h.td.key(c.key).children(SkeletonBar(h, 40 + ((i * 17 + c.width) % 45)))
+                      )
                     ))
                 )
                 : vl.list(h.tbody).children(
@@ -405,7 +414,8 @@ const DataTableBase = Html.component({
                     const active = i === model.active
                     // Keyed by position, not by row: new rows (another filter, another page) update the elements
                     // in place instead of building others, which costs several times more.
-                    const act = (action: string) => M.ClickedAction({ index: i, action })
+                    const act = (action: string) =>
+                      M.ClickedAction({ index: i, action })
                     return vl.item({
                       element: h.tr.key(String(i)).class(active ? "ui-dt-row active" : "ui-dt-row").attr("id", rowId(i))
                         .attr("aria-selected", active ? "true" : undefined),

@@ -138,6 +138,21 @@ const runDesktop = async (browser) => {
     assert.ok((await active(page).locator(".ui-dt-row").count()) > 0, "scouting should show rows")
     await checkNoOverflow(page, "scouting 1440")
 
+    // Sorting is reachable from the keyboard: the header buttons are in the tab order and Enter sorts.
+    const gamesHeader = active(page).locator(".ui-dt-heads th").filter({
+      has: page.locator("button.ui-dt-sort", { hasText: "Games" })
+    }).first()
+    const gamesSort = gamesHeader.locator("button.ui-dt-sort")
+    assert.equal(await gamesSort.getAttribute("tabindex"), null, "sort button is focusable")
+    await gamesSort.focus()
+    await page.keyboard.press("Enter")
+    await until(
+      page,
+      async () => (await gamesHeader.getAttribute("aria-sort")) === "descending",
+      "keyboard sort on Games"
+    )
+    await addressMatches(page, /sort=games(&|$)/)
+
     // Role filter.
     await active(page).getByRole("button", { name: "Add a filter" }).click()
     await page.locator(".ui-menu").getByText("Role: Mid", { exact: true }).click()

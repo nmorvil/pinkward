@@ -19,13 +19,13 @@
 .ui-player-sub { display: inline-flex; align-items: center; gap: var(--s1); color: var(--ink-2); font-size: var(--text-xs); min-width: 0; overflow: hidden; white-space: nowrap; }
 /* Content that is only for a phone (the page already gives it elsewhere on larger screens). */
 .ui-phone-only { display: none; }
-@media (max-width: 700px) { .ui-phone-only { display: inline-flex; align-items: center; gap: 6px; } }
+@media (max-width: 600px) { .ui-phone-only { display: inline-flex; align-items: center; gap: 6px; } }
 .ui-player-name { font-weight: var(--w-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-player-tag { color: var(--ink-3); font-size: var(--text-sm); white-space: nowrap; }
 
 .ui-wl { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-sm); font: var(--w-semi) 10px / 1 var(--mono); }
-.ui-wl.win { color: var(--win); background: rgb(76 183 130 / 0.14); }
-.ui-wl.loss { color: var(--loss); background: rgb(235 87 87 / 0.14); }
+.ui-wl.win { color: var(--win); background: var(--win-bg); }
+.ui-wl.loss { color: var(--loss); background: var(--loss-bg); }
 .ui-wl-strip { display: inline-flex; gap: 2px; }
 
 .ui-kda { display: inline-flex; align-items: baseline; gap: var(--s2); }

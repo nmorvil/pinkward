@@ -25,7 +25,7 @@
 .ui-seg-mark.axis { stroke: var(--line-strong); stroke-width: var(--chart-stroke-thin); }
 .ui-seg-mark.spoke { stroke: var(--line); stroke-width: var(--chart-stroke-thin); }
 .ui-seg-mark.dashed { stroke: var(--ink-2); stroke-width: var(--chart-stroke-thin); stroke-dasharray: 4 3; }
-.ui-seg-mark.leader { stroke: var(--ink-3); stroke-width: var(--chart-stroke-thin); }
+.ui-seg-mark.leader { stroke: var(--mark-muted); stroke-width: var(--chart-stroke-thin); }
 .ui-seg-mark.sep { stroke: var(--ink-2); stroke-width: var(--chart-stroke-bold); }
 .ui-seg-mark.gap { stroke: var(--bg); stroke-width: calc(var(--chart-stroke-bold) * 3); }
 .ui-ring { fill: none; stroke: var(--line); stroke-width: var(--chart-stroke-thin); }
@@ -33,26 +33,26 @@
 .ui-ring.dotted { stroke: var(--line-strong); stroke-dasharray: 2 4; opacity: 0.7; }
 
 /* Marks. */
-.ui-dot { fill: var(--c, var(--ink-3)); opacity: 0.85; transition: opacity var(--t-fast); }
-.ui-dot.muted { fill: var(--ink-3); opacity: 0.75; }
+.ui-dot { fill: var(--c, var(--mark-muted)); opacity: 0.85; transition: opacity var(--t-fast); }
+.ui-dot.muted { fill: var(--mark-muted); opacity: 0.75; }
 .ui-dot.hi { fill: var(--ink); opacity: 1; stroke: var(--bg); stroke-width: var(--chart-stroke-bold); }
 .ui-dot.me { fill: var(--c, var(--ink)); opacity: 1; stroke: var(--bg); stroke-width: var(--chart-stroke-bold); }
 .ui-dot.me.tone-0, .ui-dot.me.tone-1, .ui-dot.me.tone-2, .ui-dot.me.tone-3, .ui-dot.me.tone-4 { fill: var(--c); }
 .ui-dot.on, .ui-dot:hover { opacity: 1; stroke: var(--ink); stroke-width: var(--chart-stroke); }
 .ui-hit { fill: transparent; }
-.ui-bar { fill: var(--c, var(--ink-3)); rx: var(--chart-gap); }
+.ui-bar { fill: var(--c, var(--mark-muted)); rx: var(--chart-gap); }
 .ui-bar.track { fill: var(--surface-1); }
 .ui-bar.muted { fill: var(--line-strong); }
 .ui-bar.hi { fill: var(--ink); }
 .ui-bar.on { stroke: var(--ink); stroke-width: var(--chart-stroke); }
-.ui-shape { fill: var(--c, var(--ink-3)); stroke: var(--bg); stroke-width: var(--chart-gap); }
+.ui-shape { fill: var(--c, var(--mark-muted)); stroke: var(--bg); stroke-width: var(--chart-gap); }
 .ui-shape.track { fill: var(--surface-1); }
 .ui-shape.on { stroke: var(--ink); stroke-width: var(--chart-stroke); }
 .ui-poly { fill: none; stroke-linejoin: round; }
-.ui-poly.me { fill: rgb(255 255 255 / 0.1); stroke: var(--ink); stroke-width: var(--chart-stroke); }
+.ui-poly.me { fill: var(--chart-poly-fill); stroke: var(--ink); stroke-width: var(--chart-stroke); }
 .ui-poly.cmp { stroke: var(--ink-2); stroke-width: var(--chart-stroke-thin); stroke-dasharray: 4 3; }
 .ui-line { fill: none; stroke: var(--ink-2); stroke-width: var(--chart-stroke); stroke-linecap: round; stroke-linejoin: round; }
-.ui-area { fill: rgb(255 255 255 / 0.06); stroke: none; }
+.ui-area { fill: var(--chart-area-fill); stroke: none; }
 .ui-chart-svg g:focus-visible { outline: none; }
 
 /* Tooltip. */
@@ -68,11 +68,11 @@
 .ui-legend span { display: inline-flex; align-items: center; gap: var(--s2); }
 .ui-key { display: inline-block; width: var(--s4); height: 0; border-top: var(--chart-stroke-bold) solid var(--ink); }
 .ui-key.dashed { border-top-style: dashed; border-top-color: var(--ink-2); }
-.ui-key.dot { width: var(--s2); height: var(--s2); border: 0; border-radius: 50%; background: var(--ink-3); }
+.ui-key.dot { width: var(--s2); height: var(--s2); border: 0; border-radius: 50%; background: var(--mark-muted); }
 line.ui-key { stroke: var(--ink); stroke-width: var(--chart-stroke-bold); stroke-linecap: round; border: 0; }
 line.ui-key.dashed { stroke: var(--ink-2); stroke-dasharray: 8 7; }
 
-@media (max-width: 700px) {
+@media (max-width: 600px) {
   .ui-chart.scroll .ui-chart-plot { min-width: var(--chart-scroll-min); }
   .ui-chart.scroll { --chart-zoom: 1; }
 }

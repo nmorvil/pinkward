@@ -24,7 +24,7 @@ table { border-collapse: collapse; }
 [hidden] { display: none !important; }
 :focus { outline: none; }
 :focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; box-shadow: var(--ring); border-radius: var(--r-sm); }
-::selection { background: rgb(255 255 255 / 0.2); }
+::selection { background: var(--selection); }
 b, strong { font-weight: var(--w-medium); }
 .num, time, output { font-variant-numeric: tabular-nums; }
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
