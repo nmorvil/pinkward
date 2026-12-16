@@ -14,7 +14,6 @@ import {
 import { player, swr } from "../data/api.ts"
 import { categorySeries, defaultRating, entriesOf, type Entry, ratingOn } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
-import { typed } from "../data/typed.ts"
 import { num, t } from "../i18n/index.ts"
 import {
   BIG_GAP,
@@ -34,6 +33,7 @@ import {
   StatTiles,
   Text
 } from "../ui/index.ts"
+import { typed } from "../ui/typed.ts"
 import { profileOf, roleOf } from "./player.ts"
 import { RatingTiles } from "./rating.ts"
 

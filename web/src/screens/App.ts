@@ -26,7 +26,6 @@ import {
 } from "../data/api.ts"
 import { API_ROLE, defaultRating, splitId, toRole } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
-import { typed } from "../data/typed.ts"
 import {
   exportText,
   importText,
@@ -52,6 +51,7 @@ import {
   Toasts,
   Topbar
 } from "../ui/index.ts"
+import { typed } from "../ui/typed.ts"
 import { pageAt, pageComponent, PAGES } from "./pages.ts"
 import {
   AppRoute,

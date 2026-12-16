@@ -2,6 +2,7 @@
 import { Command, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Schema } from "effect"
+import { typed } from "./typed.ts"
 import "./Segmented.css"
 
 export interface SegmentedOption<V extends string> {
@@ -13,15 +14,9 @@ export interface SegmentedOption<V extends string> {
 const Props = Schema.Struct({
   label: Schema.String,
   value: Schema.String,
-  options: Schema.Any,
+  options: typed<ReadonlyArray<SegmentedOption<string>>>(),
   size: Schema.optional(Schema.Literals(["sm", "md"]))
 })
-type Props = {
-  readonly label: string
-  readonly value: string
-  readonly options: ReadonlyArray<SegmentedOption<string>>
-  readonly size?: "sm" | "md"
-}
 
 const Msg = UiSchema.TaggedEnum({
   Picked: { value: Schema.String, focus: Schema.Boolean }
@@ -45,7 +40,7 @@ const SegmentedBase = Html.component({
         : $).emit(Events.Picked({ value }))
   },
   view: (h) => {
-    const p = h.props as Props
+    const p = h.props
     const nextOf = (from: number, step: number) => {
       for (let n = 1; n <= p.options.length; n++) {
         const index = ((from + step * n) % p.options.length + p.options.length) % p.options.length

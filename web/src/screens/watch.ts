@@ -7,7 +7,6 @@ import { Schema } from "effect"
 import { type ApiMetric, ApiPlayer, Catalog, PERIODS, players, type PlayersQuery, swr } from "../data/api.ts"
 import { shortOf, splitId, toDivision, toRole, toTier } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
-import { typed } from "../data/typed.ts"
 import { type Changes, changesOf, idsOf, ladderLp, seenSince, type Watchlist } from "../data/watch.ts"
 import { date, num, t } from "../i18n/index.ts"
 import {
@@ -27,6 +26,7 @@ import {
   Text,
   type Tier
 } from "../ui/index.ts"
+import { typed } from "../ui/typed.ts"
 import { watchStar } from "./scouting.ts"
 
 const Msg = UiSchema.TaggedEnum({

@@ -17,7 +17,6 @@ import {
 import { championDisplayName, PERIODS, players, swr, viaApi } from "../data/api.ts"
 import { API_ROLE, type ScoutRow, scoutRow, shortOf } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
-import { typed } from "../data/typed.ts"
 import { idsOf, type Watchlist } from "../data/watch.ts"
 import { num, t } from "../i18n/index.ts"
 import {
@@ -44,6 +43,7 @@ import {
   TierToggle,
   WatchStar
 } from "../ui/index.ts"
+import { typed } from "../ui/typed.ts"
 
 import {
   AppRoute,

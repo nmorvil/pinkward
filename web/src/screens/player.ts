@@ -33,7 +33,6 @@ import {
   valueText
 } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
-import { typed } from "../data/typed.ts"
 import { date, num, t } from "../i18n/index.ts"
 import {
   Button,
@@ -74,6 +73,7 @@ import {
   Text,
   WinLoss
 } from "../ui/index.ts"
+import { typed } from "../ui/typed.ts"
 import { RatingTiles } from "./rating.ts"
 import { href, playerRoute } from "./routes.ts"
 

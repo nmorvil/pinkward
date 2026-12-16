@@ -240,7 +240,7 @@ parameters are typed from the text).
 - Placement ratios inside charts (approximate text width, line height, share of the width reserved for labels) are
   layout calculation constants, not style.
 - Props and model schemas in the screens carry their real types (`data/schema.ts` for API shapes, `typed<A>()` in
-  `data/typed.ts` for app-side values): Effect UI never decodes them, so `type Props = typeof Props.Type` needs no cast.
+  `ui/typed.ts` for app-side values): Effect UI never decodes them, so `type Props = typeof Props.Type` needs no cast.
   Only generic page-value props (`DataTable`, chart hovers) still use `Schema.Any`.
 - The tints of the mini rank crests (`rankCrests.ts`) are the official artwork's, so they are coloured despite the
   black and white theme.
