@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-16
+
+The first release: the image is `ghcr.io/nmorvil/pinkward:0.1.0`.
+
 ### Added
 
 - One Rust binary (`collect`, `transform`, `serve`, `run`, `check`, `leagues`, `prune`, `compact`, `items`, `sql`,
@@ -27,13 +31,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Documentation for forks (guide, architecture, deployment, UI library, Effect UI, ratings studies), contributing
   guide, issue and pull request templates.
 - GNU AGPL-3.0 license and third-party notices.
-
-### Changed
-
-- Effect UI is vendored as locked snapshots in `web/vendor/`, and the interface defaults to English with `?lang=<tag>`
-  switching.
+- Effect UI vendored as a locked snapshot in `web/vendor/`; the interface ships in English, and a language is a
+  folder of `web/src/i18n/lang/` and a file of `i18n/` (`?lang=<tag>`).
+- A release workflow: a `v*` tag publishes the Docker image on GitHub's registry and a GitHub release.
 
 ### Security
 
 - The Riot API key is read from the environment or a file, never from a tracked file; optional shared-password HTTP
   Basic authentication protects an instance.
+
+[Unreleased]: https://github.com/nmorvil/pinkward/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/nmorvil/pinkward/releases/tag/v0.1.0

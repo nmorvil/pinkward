@@ -54,8 +54,8 @@ jobs:
       - name: Notes from CHANGELOG.md
         run: |
           version="${GITHUB_REF_NAME#v}"
-          # The lines between "## [<version>]" and the next "## [" heading.
-          awk -v v="$version" '/^## \[/ { if (found) exit; found = index($0, "[" v "]") > 0; next } found' CHANGELOG.md > notes.md
+          # The lines between "## [<version>]" and the next "## [" heading (or the link definitions at the end).
+          awk -v v="$version" '/^## \[/ { if (found) exit; found = index($0, "[" v "]") > 0; next } /^\[[^]]+\]: / { exit } found' CHANGELOG.md > notes.md
           test -s notes.md || { echo "CHANGELOG.md has no section for $version" >&2; exit 1; }
           {
             echo
