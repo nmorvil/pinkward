@@ -5,8 +5,7 @@ import { Dialog as KitDialog } from "@effect/ui-kit"
 import { Html } from "@effect/ui/html"
 import { t } from "../i18n/index.ts"
 import { IconButton } from "./Button.ts"
-
-const ignore = () => undefined
+import { ignore } from "./disclosure.ts"
 
 type KitDialogParts = Parameters<Parameters<typeof KitDialog>[1]["view"]>[0]
 
