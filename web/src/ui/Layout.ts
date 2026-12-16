@@ -59,5 +59,8 @@ export const Split = <M>(h: Html.H<M>, o: { readonly weight?: "even" | "left" | 
   h.div.class(`ui-split ${o.weight ?? "even"}`)
 
 /** A bar of filters that stays at the top of the scrolling page. */
-export const StickyBar = <M>(h: Html.H<M>, o: { readonly label: string }) =>
-  h.div.class("ui-stickybar").attr("role", "group").attr("aria-label", o.label)
+export const StickyBar = <M>(h: Html.H<M>, o: { readonly label: string; readonly className?: string }) =>
+  h.div.class(o.className === undefined ? "ui-stickybar" : `ui-stickybar ${o.className}`).attr("role", "group").attr(
+    "aria-label",
+    o.label
+  )

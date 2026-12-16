@@ -31,3 +31,20 @@
   .ui-mgrid-row { grid-template-columns: minmax(0, 1fr) auto 96px; }
   .ui-mgrid-games { display: none; }
 }
+
+/* A line that opens its metric's card: a button that looks like the other lines. */
+.ui-mgrid-item { contain: layout style; }
+button.ui-mgrid-row {
+  width: 100%; padding: 0; border-width: 0 0 1px; background: none; color: inherit; font: inherit; text-align: left;
+  cursor: pointer;
+}
+button.ui-mgrid-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ui-mgrid-pop {
+  inset: auto var(--s4) var(--s4); width: auto; max-width: 440px; margin: 0 auto; padding: var(--s4);
+  border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface-2); color: var(--ink);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+.ui-mgrid-pop-name { display: block; margin-bottom: var(--s1); font-weight: var(--w-medium); }
+.ui-mgrid-pop p { margin: 0; color: var(--ink-2); font-size: var(--text-sm); line-height: 1.5; }
+.ui-mgrid-pop .ui-mgrid-pop-note { margin-top: var(--s2); color: var(--ink-3); font-size: var(--text-xs); }
+.ui-mgrid-item:has(> .ui-mgrid-pop:popover-open) > .ui-mgrid-row { background: var(--surface-1); }

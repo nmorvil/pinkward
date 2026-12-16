@@ -205,6 +205,15 @@ const runDesktop = async (browser) => {
     await active(page).locator(".ui-dt-row .ui-player-name").first().click()
     await until(page, async () => hashOf(page).startsWith("#/player/"), "player route")
     await waitPlayer(page)
+    // A metric's line opens its card (full name and description); Escape closes it.
+    await active(page).locator(".ui-mgrid button.ui-mgrid-row").first().click()
+    await until(page, async () => (await page.locator(".ui-mgrid-pop:popover-open").count()) === 1, "metric card open")
+    await page.keyboard.press("Escape")
+    await until(
+      page,
+      async () => (await page.locator(".ui-mgrid-pop:popover-open").count()) === 0,
+      "metric card closed"
+    )
     const player = active(page)
     assert.ok((await player.locator("h1").first().innerText()).includes(playerName), "player sheet name")
     await checkNoOverflow(page, "player 1440")

@@ -37,10 +37,12 @@ import {
   WatchStore
 } from "../data/watch.ts"
 import { num, t } from "../i18n/index.ts"
+import { SOURCE_URL } from "../project.ts"
 import { pointerOnRow } from "../ui/DataTable.ts"
 import {
   type CommandItem,
   ErrorState,
+  Icon,
   ROLES,
   Sidebar,
   type SidebarItem,
@@ -427,6 +429,17 @@ const pageItems = (section: "main" | "library", route: AppRoute): ReadonlyArray<
 
 // ---- The component -------------------------------------------------------------------------------
 
+/** Riot's legal notice and the link to the source (the AGPL's offer): at the foot of the sidebar, which a phone opens
+ * from the menu, and at the end of the pages that scroll. The scouting table and the watchlist fill the screen. */
+const Legal = <M>(h: Html.H<M>) =>
+  h.footer.class("app-legal").children(
+    h.a.class("app-source").attr("href", SOURCE_URL).attr("target", "_blank").attr("rel", "noopener").children(
+      Icon(h, "code", { size: 14 }),
+      t("app.source")
+    ),
+    h.p.children(t("legal.riot"))
+  )
+
 const AppBase = Html.component({
   name: "App",
   props: Schema.Struct({ route: AppRoute, watch: Schema.Any }),
@@ -655,7 +668,7 @@ const AppBase = Html.component({
       const page = pageAt(route.params.path)!
       return h.div.class("kit-shell").children(
         pageComponent(page)(h, { key: page.path, fallback: () => NOTHING }),
-        h.footer.class("app-legal").children(t("legal.riot"))
+        Legal(h)
       )
     }
     const catalogOf = model.catalog as Catalog | null
@@ -787,7 +800,7 @@ const AppBase = Html.component({
     const palette = model.palette
     const otherKey = failed ? "error" : other === undefined ? "" : href(other)
     return h.div.class("app").children(
-      Sidebar(h, { brand: "Pinkward", sections, open: model.menu, onClose: Msg.ClosedMenu() }),
+      Sidebar(h, { brand: "Pinkward", sections, open: model.menu, onClose: Msg.ClosedMenu(), footer: [Legal(h)] }),
       h.div.class("app-main").children(
         Topbar(h, { onMenu: Msg.OpenedMenu(), crumbs }),
         model.scoutingSeen &&
@@ -813,8 +826,7 @@ const AppBase = Html.component({
           ),
         body !== false &&
           h.main.key(`screen ${otherKey}`).class(`${hidden(!onTable)}${other?._tag === "Watch" ? " fill" : ""}`)
-            .onMount(Parked({ parked: onTable })).children(body),
-        h.footer.class("app-legal").children(t("legal.riot"))
+            .onMount(Parked({ parked: onTable })).children(body, other?._tag !== "Watch" && Legal(h))
       ),
       palette !== "" && CommandPalette(h, {
         key: "palette",

@@ -198,7 +198,7 @@ const Filters = (h: Html.H<Msg>, o: {
   readonly championNames: ChampionNames
 }) => {
   const roles = rolesOf(o.d.roles, o.d.main_role)
-  return StickyBar(h, { label: t("player.filters") }).children(
+  return StickyBar(h, { label: t("player.filters"), className: "pl-filters" }).children(
     roles.length > 1 && Segmented(h, {
       label: t("player.role"),
       size: "sm",
@@ -206,7 +206,7 @@ const Filters = (h: Html.H<Msg>, o: {
       options: roles.map((r) => ({ value: r, label: roleLabel(r) })),
       onPick: (value) => Msg.PickedRole({ value })
     }),
-    Select(h, {
+    h.div.class("pl-champion").children(Select(h, {
       key: "champion-filter",
       label: t("player.champion"),
       size: "sm",
@@ -220,14 +220,14 @@ const Filters = (h: Html.H<Msg>, o: {
         }))
       ],
       onPick: (value) => Msg.PickedChampion({ value })
-    }),
-    Segmented(h, {
+    })),
+    h.div.class("pl-period").children(Segmented(h, {
       label: t("scouting.period"),
       size: "sm",
       value: o.period,
       options: PERIODS.map((p) => ({ value: p, label: t("scouting.period.n", { n: p }) })),
       onPick: (value) => Msg.PickedPeriod({ value })
-    })
+    }))
   )
 }
 
@@ -388,6 +388,7 @@ const AllMetrics = (
             key: e.m.metric,
             label: shortOf(e.m),
             title: `${e.m.label}: ${e.m.description}`,
+            detail: { name: e.m.label, description: e.m.description },
             value: valueText(e.s.avg_value, e.m.unit),
             pct: e.pct,
             neutral: e.neutral,

@@ -232,6 +232,10 @@ components too, wired in `web/src/screens/App.ts`; a new data shape of the API i
 `web/src/ui/`, documented in `docs/ui.md` and shown live by `npm run dev` at `#/kit` (the showcase is not part of the production build). Every text goes through `t()` and the
 dictionary in `web/src/i18n/lang/` (the compiler checks that each language has every key).
 
+**Your source link.** The interface links to its source code, at the foot of the sidebar and of each page: set
+`SOURCE_URL` in `web/src/project.ts` to your fork. The AGPL asks a modified version used over a network to offer its
+source.
+
 **Change the look.** Colours, fonts and spacing are CSS variables in `web/src/design/tokens.css` (`docs/ui.md`,
 "Changing the theme").
 

@@ -153,6 +153,7 @@ export const screens: Record<keyof typeof En, string> = {
   "watch.empty.title": "Aucun joueur suivi",
   "watch.empty.text":
     "Marquez un joueur avec l’étoile dans le tableau ou sur sa fiche, ou importez le fichier du club.",
+  "app.source": "Code source",
   "legal.riot":
     "Pinkward isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc."
 }

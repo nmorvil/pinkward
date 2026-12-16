@@ -1,7 +1,7 @@
 /* The shell and the page layouts of the screens. Every value comes from the tokens. */
 .app { display: flex; height: 100dvh; background: var(--bg); }
 .app .ui-sidebar { height: auto; flex: none; }
-.app-main { flex: 1; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+.app-main { flex: 1; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
 /* The table and the other screen share one place: the one not shown stays laid out and drawn, hidden (`parked`,
    see `App.ts`), so showing it again costs neither a layout nor a paint of its content. Each is its own layer
    (`will-change`): showing and hiding is the compositor's work. Nothing inherited changes (no `visibility`, no
@@ -79,11 +79,21 @@
   .app-page.scouting .ui-dt:has(.sc-player) { --dt-first: 176px; }
 }
 
-/* Riot's required legal notice: visible at the bottom of every screen. */
-.app-legal {
-  grid-area: 3 / 1; padding: var(--s2) var(--s4); border-top: 1px solid var(--line);
-  background: var(--surface-1); color: var(--ink-3); font-size: var(--text-xs); line-height: 1.45;
-  text-align: center;
-}
+/* Riot's legal notice and the link to the source (`Legal` in App.ts). */
+.app-legal { display: flex; flex-direction: column; gap: var(--s2); color: var(--ink-3); font-size: var(--text-xs); line-height: 1.45; }
+.app-legal p { margin: 0; }
+.app-body > .app-legal { max-width: 720px; margin: var(--s8) auto 0; padding: var(--s4); align-items: center; text-align: center; }
+.ui-sidebar-footer .app-legal { font-size: 11px; }
+.app-source { display: inline-flex; align-items: center; gap: var(--s1); color: var(--ink-2); text-decoration: none; }
+.app-source:hover { color: var(--ink); }
 .kit-shell { display: flex; flex-direction: column; min-height: 100dvh; }
 .kit-shell > .kit { flex: 1; }
+
+/* The sheet's filters on a phone: role and period on one line, the champion on the whole next one. */
+@media (max-width: 600px) {
+  .pl-filters { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--s2); }
+  .pl-filters > .pl-period { grid-column: -2; justify-self: end; }
+  .pl-filters > .pl-champion { grid-column: 1 / -1; grid-row: 2; }
+  .pl-filters > .pl-champion .ui-select, .pl-filters > .pl-champion .ui-select-trigger { width: 100%; }
+  .pl-filters > .pl-champion .ui-select-trigger { justify-content: space-between; }
+}

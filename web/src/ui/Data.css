@@ -9,7 +9,8 @@
 .ui-dist { display: flex; flex-direction: column; gap: var(--s2); }
 .ui-dist-note { color: var(--ink-3); font-size: var(--text-sm); }
 .ui-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s2); }
-.ui-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-1); }
+/* Label, value and note share rows across a line of tiles (subgrid): a label on two lines does not lower one value. */
+.ui-tile { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 2px; align-content: start; min-width: 0; padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-1); }
 .ui-tile-label { color: var(--ink-3); font-size: var(--text-xs); font-weight: var(--w-medium); text-transform: uppercase; letter-spacing: 0.04em; }
 .ui-tile-value { font-size: var(--text-xl); font-weight: var(--w-medium); line-height: 1.2; letter-spacing: -0.02em; color: var(--c, var(--ink)); white-space: nowrap; }
 .ui-tile-note { color: var(--ink-3); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -25,4 +26,7 @@
   .ui-tiles { position: relative; }
   .ui-tile.has-pop { position: static; }
   .ui-tile-pop, .ui-tiles > .ui-tile.has-pop:nth-child(even) > .ui-tile-pop { left: 0; right: 0; width: auto; max-width: none; }
+}
+@supports not (grid-template-rows: subgrid) {
+  .ui-tile { display: flex; flex-direction: column; gap: 2px; grid-row: auto; }
 }

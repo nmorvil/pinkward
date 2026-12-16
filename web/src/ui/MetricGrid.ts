@@ -11,6 +11,8 @@ export interface MetricGridRow {
   readonly label: string
   /** The full name and the description, on hover. */
   readonly title: string
+  /** What a click or a tap on the line shows, in a card: the full name and what the metric measures. */
+  readonly detail?: { readonly name: string; readonly description: string }
   /** The value with its unit. */
   readonly value: string
   readonly pct: number | null
@@ -86,18 +88,27 @@ export const MetricGrid = <M>(h: Html.H<M>, o: {
           h.span.class("ui-mgrid-pct").children(o.columns.pct),
           h.span.class("ui-mgrid-games").children(o.columns.games)
         ),
-        g.rows.map((r) =>
-          h.div.key(r.key).class("ui-mgrid-row").attr(
-            "title",
-            r.spread === undefined ? r.title : `${r.title} (${r.spread})`
-          )
-            .children(
-              h.span.class("ui-mgrid-label").children(r.label),
-              h.span.class("ui-mgrid-value mono").children(r.value),
-              h.span.class("ui-mgrid-pct").children(PercentileCell(h, r.pct, r.neutral)),
-              h.span.class("ui-mgrid-games mono").children(r.games)
+        g.rows.map((r) => {
+          const cells = [
+            h.span.class("ui-mgrid-label").children(r.label),
+            h.span.class("ui-mgrid-value mono").children(r.value),
+            h.span.class("ui-mgrid-pct").children(PercentileCell(h, r.pct, r.neutral)),
+            h.span.class("ui-mgrid-games mono").children(r.games)
+          ]
+          const title = r.spread === undefined ? r.title : `${r.title} (${r.spread})`
+          if (r.detail === undefined) return h.div.key(r.key).class("ui-mgrid-row").attr("title", title).children(cells)
+          // The browser's popover: opened by the line, closed by a tap or a click anywhere else, or Escape.
+          const id = `mg-${g.key}-${r.key}`
+          return h.div.key(r.key).class("ui-mgrid-item").children(
+            h.button.class("ui-mgrid-row").attr("type", "button").attr("title", title).attr("popovertarget", id)
+              .children(cells),
+            h.div.class("ui-mgrid-pop").attr("id", id).attr("popover", "auto").children(
+              h.strong.class("ui-mgrid-pop-name").children(r.detail.name),
+              r.detail.description !== "" && h.p.children(r.detail.description),
+              r.spread !== undefined && h.p.class("ui-mgrid-pop-note mono").children(r.spread)
             )
-        )
+          )
+        })
       )
     )
   )
