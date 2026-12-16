@@ -226,7 +226,7 @@ it calls `t("key", { param })`. Numbers and dates follow the language (`num(n, d
 **Adding a language**: copy `web/src/i18n/lang/fr/` to a new folder (for example `lang/de/`), set
 `locale: "de-DE"` in its `index.ts` and translate the values. Each shard is typed against its English twin, so the
 compiler lists any missing or extra key. Nothing else to touch: every folder of `lang/` registers itself. The language
-is chosen at start-up: `?lang=de-DE` in the address, else the browser's language, else English. The names of metrics,
+is chosen at start-up: `?lang=de-DE` in the address, else the instance's default, `DEFAULT_LANGUAGE` in `web/src/project.ts` (`en`). The names of metrics,
 ratings and categories come from the API, translated in the root `i18n/` folder (see `docs/GUIDE.md`).
 
 For a text with parameters: `"scatter.label": "{title}: {n} players"` then `t("scatter.label", { title, n })` (the
