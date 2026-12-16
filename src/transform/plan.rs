@@ -136,10 +136,7 @@ impl<'a> Plan<'a> {
             .map(|&d| (self.models[d].name.as_str(), self.sql[d].as_str()))
             .collect();
         views.sort();
-        let fp = format!(
-            "{:016x}",
-            hash_of((&self.sql[i], format!("{:?}", cfg.params), views))
-        );
+        let fp = format!("{:016x}", hash_of((&self.sql[i], cfg.params_sig(), views)));
         if self.arrival(i, cfg.storage.arrival) {
             format!("{fp}-arrival")
         } else {

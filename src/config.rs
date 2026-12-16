@@ -105,4 +105,30 @@ impl Config {
     pub fn db_path(&self) -> PathBuf {
         self.storage.dir.join("pinkward.duckdb")
     }
+
+    /// The params as the models, metrics and ratings are computed from: a change rebuilds them. The params the engine
+    /// reads for itself are left out (changing how often it ranks computes nothing again).
+    pub fn params_sig(&self) -> String {
+        let computed: BTreeMap<&String, &toml::Value> = self
+            .params
+            .iter()
+            .filter(|(k, _)| !ENGINE_PARAMS.contains(&k.as_str()))
+            .collect();
+        format!("{computed:?}")
+    }
+
+    /// `[params] rank_interval_minutes`: the players are ranked again (references, percentiles, ratings, list) at
+    /// most this often; 0 (or absent) ranks at every pass.
+    pub fn rank_interval_minutes(&self) -> Result<u64> {
+        match self.params.get("rank_interval_minutes") {
+            None => Ok(0),
+            Some(v) => v
+                .as_integer()
+                .and_then(|n| u64::try_from(n).ok())
+                .with_context(|| format!("rank_interval_minutes: {v} is not a number of minutes")),
+        }
+    }
 }
+
+/// `[params]` read by the engine, not by the SQL: they are not part of what anything is computed from.
+const ENGINE_PARAMS: [&str; 1] = ["rank_interval_minutes"];

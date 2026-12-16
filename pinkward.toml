@@ -37,7 +37,10 @@ min_free_gb = 10       # the collection pauses below this much free disk (nothin
 addr = "0.0.0.0:8080"
 
 # Params read in the SQL with getvariable('name').
+# rank_interval_minutes is read by the engine, not the SQL: the players are ranked again (references, percentiles,
+# ratings, list) at most every this many minutes; 0 ranks at every pass.
 [params]
+rank_interval_minutes = 60
 remake_max_s = 240
 phase_early_end_s = 840     # early game: 0-14:00
 phase_mid_end_s = 1500      # mid game: 14:00-25:00, late game after

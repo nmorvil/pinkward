@@ -13,23 +13,41 @@ use crate::db::Db;
 /// the percentiles of their main role and its scores of every rating (`scores`: one per rating, in the order of their
 /// names, SQL over `player_rating` grouped by player, role and period; `NULL::DOUBLE[]` without ratings): a page is a
 /// scan of one table. Joining `player_period` to `players`, the percentiles and the ratings at every request cost 180
-/// to 260 ms at 1,000,000 games. Written by the ratings stage at every pass (the percentiles move anyway).
-pub fn player_list(conn: &Connection, scores: &str) -> Result<()> {
+/// to 260 ms at 1,000,000 games. Written in full by the ratings stage when the players were ranked again.
+///
+/// `moved`: only the rows of the players whose averages were computed again since (`_agg_players`; `scores` should be
+/// limited to them too), with the percentiles and ratings of the last ranking: their games, win rate, main role and
+/// rank stay those of their last games between two rankings.
+pub fn player_list(conn: &Connection, scores: &str, moved: bool) -> Result<()> {
     let t = Instant::now();
-    conn.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE player_list AS
-         SELECT pp.period_days, pp.player_id, p.puuid, p.riot_id, pp.main_role, p.tier, p.rank, p.league_points,
+    let select = format!(
+        "SELECT pp.period_days, pp.player_id, p.puuid, p.riot_id, pp.main_role, p.tier, p.rank, p.league_points,
              pp.games, pp.winrate, coalesce(p.tracked, false) AS tracked, pc.tenths, r.scores AS ratings
          FROM player_period pp JOIN players p ON p.player_id = pp.player_id
          LEFT JOIN player_percentiles pc
              ON pc.player_id = pp.player_id AND pc.period_days = pp.period_days AND pc.role = pp.main_role
          LEFT JOIN ({scores}) r(player_id, role, period_days, scores)
-             ON r.player_id = pp.player_id AND r.period_days = pp.period_days AND r.role = pp.main_role
-         ORDER BY pp.period_days, p.league_points DESC NULLS LAST"
-    ))?;
+             ON r.player_id = pp.player_id AND r.period_days = pp.period_days AND r.role = pp.main_role"
+    );
+    if moved {
+        conn.execute_batch(&format!(
+            "DELETE FROM player_list WHERE player_id IN (SELECT player_id FROM _agg_players);
+             INSERT INTO player_list {select} WHERE pp.player_id IN (SELECT player_id FROM _agg_players)
+             ORDER BY pp.period_days, p.league_points DESC NULLS LAST"
+        ))?;
+    } else {
+        conn.execute_batch(&format!(
+            "CREATE OR REPLACE TABLE player_list AS {select} ORDER BY pp.period_days, p.league_points DESC NULLS LAST"
+        ))?;
+    }
     println!(
-        "  player_list: {} rows ({:.1?})",
+        "  player_list: {} rows{} ({:.1?})",
         count(conn, "player_list")?,
+        if moved {
+            ", the players computed again"
+        } else {
+            ""
+        },
         t.elapsed()
     );
     Ok(())

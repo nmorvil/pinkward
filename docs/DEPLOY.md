@@ -100,6 +100,9 @@ logged and the collection is paused; the transform, the API and the front contin
 `state` is `valid`, `missing` (no key) or `refused`; `since` is when that state was first seen by this process.
 Replace the key file to resume.
 
+`GET /api/health` also reports the transform pass (`transform.last_ok_at`) and the last pass that ranked the players
+again (`transform.last_ranked_at`, the references, percentiles and ratings; see `docs/ARCHITECTURE.md`).
+
 ## Protected access (optional)
 
 Set `PINKWARD_PASSWORD` (in `.env`) to require HTTP Basic authentication on the whole instance (front, API and

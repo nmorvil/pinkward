@@ -109,7 +109,10 @@ async fn collect_pass(cfg: &config::Config, db: &db::Db) {
 async fn transform_pass(cfg: &config::Config, db: &db::Db) {
     let pass = health::start(health::Kind::Transform);
     match transform::run(cfg, db, false).await {
-        Ok(()) => pass.ok(),
+        Ok(()) => {
+            pass.ok();
+            health::ranked(last_run_at(db, "ranking"));
+        }
         Err(e) => {
             tracing::error!("transform failed: {e:#}");
             pass.failed(&e);
@@ -117,12 +120,13 @@ async fn transform_pass(cfg: &config::Config, db: &db::Db) {
     }
 }
 
-/// The end of the last transform pass recorded in the database (`_run_stats`), for `/api/health` after a restart.
-fn last_transform(db: &db::Db) -> Option<chrono::DateTime<chrono::Utc>> {
+/// The end of the last transform pass that ran `model` (`checkpoint`: any pass; `ranking`), recorded in the database
+/// (`_run_stats`), for `/api/health`.
+fn last_run_at(db: &db::Db, model: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     db.with(|c| {
         Ok(c.query_row(
-            "SELECT epoch_us(max(run_at)) FROM _run_stats WHERE model = 'checkpoint'",
-            [],
+            "SELECT epoch_us(max(run_at)) FROM _run_stats WHERE model = ?",
+            [model],
             |r| r.get::<_, Option<i64>>(0),
         )?)
     })
@@ -178,7 +182,8 @@ async fn main() -> Result<()> {
     health::init(
         &cfg.storage.dir,
         cfg.storage.min_free_gb,
-        last_transform(&db),
+        last_run_at(&db, "checkpoint"),
+        last_run_at(&db, "ranking"),
     );
     match cli.cmd {
         Cmd::Check { .. } => unreachable!("handled before the database is opened"),

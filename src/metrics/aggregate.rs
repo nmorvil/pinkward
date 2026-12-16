@@ -161,46 +161,6 @@ pub(super) fn aggregate(
         t.elapsed()
     );
 
-    // The reference is the sorted distribution of the scores of the players with enough games,
-    // stored as distinct scores with the number of references below and equal. A `-infinity`
-    // row per group lets an ASOF join find the group's size even for a score below everyone.
-    // Every percentile of the pass is the rank of a reference row (a player is ranked only with enough games, so
-    // they are part of the reference): the rows are ranked once, by window functions over integer group numbers
-    // (`_ref_groups`, numbered in the order the reference is written), and the reference and the percentiles both
-    // come from that ranking. A window over the distinct scores and an ASOF join of every percentile, on the
-    // names of the groups, cost three times as much at 1,000,000 games (29 s against 10). `grp` is the group's number,
-    // for the ASOF joins of the ratings (on an integer, three times faster than on the three names).
-    let t = Instant::now();
-    conn.execute_batch(
-        "CREATE OR REPLACE TEMP TABLE _ref_rows AS
-         SELECT metric, role, period_days, player_id, score FROM metric_player
-         WHERE games >= coalesce(getvariable('percentile_min_games'), 10) AND role IS NOT NULL AND isfinite(score);
-         CREATE OR REPLACE TEMP TABLE _ref_groups AS
-         SELECT metric, role, period_days, row_number() OVER (ORDER BY role, period_days, metric) AS g
-         FROM (SELECT DISTINCT metric, role, period_days FROM _ref_rows);
-         CREATE OR REPLACE TEMP TABLE _ranked AS
-         SELECT g, player_id, score, below, CAST(round(le * total) AS BIGINT) - below AS equal, total FROM (
-             SELECT x.g, r.player_id, r.score, rank() OVER w - 1 AS below, cume_dist() OVER w AS le,
-                 count(*) OVER (PARTITION BY x.g) AS total
-             FROM _ref_rows r JOIN _ref_groups x USING (metric, role, period_days)
-             WINDOW w AS (PARTITION BY x.g ORDER BY r.score)
-         );
-         DROP TABLE _ref_rows;
-         CREATE OR REPLACE TABLE metric_reference AS
-         SELECT x.metric, x.role, x.period_days, r.score, r.below, r.equal, r.total, r.g AS grp FROM (
-             SELECT g, score, any_value(below) AS below, any_value(equal) AS equal, any_value(total) AS total
-             FROM _ranked GROUP BY g, score
-             UNION ALL
-             SELECT g, '-infinity'::DOUBLE, 0::BIGINT, 0::BIGINT, any_value(total) FROM _ranked GROUP BY g
-         ) r JOIN _ref_groups x USING (g)
-         ORDER BY r.g, r.score;",
-    )?;
-    println!(
-        "  metric_reference: {} rows ({:.1?})",
-        count(conn, "metric_reference")?,
-        t.elapsed()
-    );
-
     // Games of every player of `players` per role and champion, for every period (`player_champion_games`), and the
     // averages per champion of the featured match metrics and of the metrics the ratings weigh
     // (`player_champion_metric`): the player sheet's champion pool and the champion ratings rank them in the
@@ -329,6 +289,93 @@ pub(super) fn aggregate(
         t.elapsed()
     );
 
+    // Like the averages: only the players computed again, unless every one is.
+    let t = Instant::now();
+    let own_g = if since_us.is_some() {
+        " AND g.player_id IN (SELECT player_id FROM _agg_players)"
+    } else {
+        ""
+    };
+    let per_period: Vec<String> = periods
+        .iter()
+        .map(|&p| {
+            format!(
+                "SELECT g.player_id, {p}::INTEGER AS period_days, count(*) AS games, avg(g.win::INTEGER) AS winrate, mode(g.role ORDER BY g.game_start DESC) AS main_role
+                 FROM player_games g WHERE g.player_id IN (SELECT player_id FROM players) AND {}{own_g}
+                 GROUP BY g.player_id",
+                since("g.game_start", p, longest)
+            )
+        })
+        .collect();
+    let per_period = per_period.join("\nUNION ALL\n");
+    if since_us.is_none() {
+        conn.execute_batch(&format!(
+            "CREATE OR REPLACE TABLE player_period AS {per_period} ORDER BY player_id, period_days;
+             CREATE OR REPLACE TABLE metric_periods AS SELECT * FROM (VALUES {}) t(period_days);",
+            periods
+                .iter()
+                .map(|p| format!("({p})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))?;
+    } else {
+        conn.execute_batch(&format!(
+            "DELETE FROM player_period WHERE player_id IN (SELECT player_id FROM _agg_players);
+             INSERT INTO player_period {per_period} ORDER BY player_id, period_days;"
+        ))?;
+    }
+    conn.execute_batch("DROP TABLE _match_start")?;
+    println!(
+        "  player_period: {} rows ({:.1?})",
+        count(conn, "player_period")?,
+        t.elapsed()
+    );
+    Ok(vec![mp_runs, pcm_runs, pcg_runs])
+}
+
+/// Ranks the players in their averages (`metric_player`): `metric_reference` and `player_percentiles`. Every
+/// player's percentiles move whenever the reference does: this reads every player, however few moved.
+pub(super) fn rank(conn: &Connection, periods: &[u32], longest: u32) -> Result<()> {
+    // The reference is the sorted distribution of the scores of the players with enough games,
+    // stored as distinct scores with the number of references below and equal. A `-infinity`
+    // row per group lets an ASOF join find the group's size even for a score below everyone.
+    // Every percentile of the pass is the rank of a reference row (a player is ranked only with enough games, so
+    // they are part of the reference): the rows are ranked once, by window functions over integer group numbers
+    // (`_ref_groups`, numbered in the order the reference is written), and the reference and the percentiles both
+    // come from that ranking. A window over the distinct scores and an ASOF join of every percentile, on the
+    // names of the groups, cost three times as much at 1,000,000 games (29 s against 10). `grp` is the group's number,
+    // for the ASOF joins of the ratings (on an integer, three times faster than on the three names).
+    let t = Instant::now();
+    conn.execute_batch(
+        "CREATE OR REPLACE TEMP TABLE _ref_rows AS
+         SELECT metric, role, period_days, player_id, score FROM metric_player
+         WHERE games >= coalesce(getvariable('percentile_min_games'), 10) AND role IS NOT NULL AND isfinite(score);
+         CREATE OR REPLACE TEMP TABLE _ref_groups AS
+         SELECT metric, role, period_days, row_number() OVER (ORDER BY role, period_days, metric) AS g
+         FROM (SELECT DISTINCT metric, role, period_days FROM _ref_rows);
+         CREATE OR REPLACE TEMP TABLE _ranked AS
+         SELECT g, player_id, score, below, CAST(round(le * total) AS BIGINT) - below AS equal, total FROM (
+             SELECT x.g, r.player_id, r.score, rank() OVER w - 1 AS below, cume_dist() OVER w AS le,
+                 count(*) OVER (PARTITION BY x.g) AS total
+             FROM _ref_rows r JOIN _ref_groups x USING (metric, role, period_days)
+             WINDOW w AS (PARTITION BY x.g ORDER BY r.score)
+         );
+         DROP TABLE _ref_rows;
+         CREATE OR REPLACE TABLE metric_reference AS
+         SELECT x.metric, x.role, x.period_days, r.score, r.below, r.equal, r.total, r.g AS grp FROM (
+             SELECT g, score, any_value(below) AS below, any_value(equal) AS equal, any_value(total) AS total
+             FROM _ranked GROUP BY g, score
+             UNION ALL
+             SELECT g, '-infinity'::DOUBLE, 0::BIGINT, 0::BIGINT, any_value(total) FROM _ranked GROUP BY g
+         ) r JOIN _ref_groups x USING (g)
+         ORDER BY r.g, r.score;",
+    )?;
+    println!(
+        "  metric_reference: {} rows ({:.1?})",
+        count(conn, "metric_reference")?,
+        t.elapsed()
+    );
+
     // The percentiles of a player and role in one row per period, as tenths of a point in the
     // order of the catalog sorted by metric (player-grain metrics, which only exist for the
     // longest period, repeated in the others): a narrow column, so that a page is one cheap lookup.
@@ -377,47 +424,5 @@ pub(super) fn aggregate(
         count(conn, "player_percentiles")?,
         t.elapsed()
     );
-
-    // Like the averages: only the players computed again, unless every one is.
-    let t = Instant::now();
-    let own_g = if since_us.is_some() {
-        " AND g.player_id IN (SELECT player_id FROM _agg_players)"
-    } else {
-        ""
-    };
-    let per_period: Vec<String> = periods
-        .iter()
-        .map(|&p| {
-            format!(
-                "SELECT g.player_id, {p}::INTEGER AS period_days, count(*) AS games, avg(g.win::INTEGER) AS winrate, mode(g.role ORDER BY g.game_start DESC) AS main_role
-                 FROM player_games g WHERE g.player_id IN (SELECT player_id FROM players) AND {}{own_g}
-                 GROUP BY g.player_id",
-                since("g.game_start", p, longest)
-            )
-        })
-        .collect();
-    let per_period = per_period.join("\nUNION ALL\n");
-    if since_us.is_none() {
-        conn.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE player_period AS {per_period} ORDER BY player_id, period_days;
-             CREATE OR REPLACE TABLE metric_periods AS SELECT * FROM (VALUES {}) t(period_days);",
-            periods
-                .iter()
-                .map(|p| format!("({p})"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ))?;
-    } else {
-        conn.execute_batch(&format!(
-            "DELETE FROM player_period WHERE player_id IN (SELECT player_id FROM _agg_players);
-             INSERT INTO player_period {per_period} ORDER BY player_id, period_days;"
-        ))?;
-    }
-    conn.execute_batch("DROP TABLE _match_start; DROP TABLE IF EXISTS _agg_players;")?;
-    println!(
-        "  player_period: {} rows ({:.1?})",
-        count(conn, "player_period")?,
-        t.elapsed()
-    );
-    Ok(vec![mp_runs, pcm_runs, pcg_runs])
+    Ok(())
 }

@@ -186,54 +186,88 @@ pub fn build(db: &Db, ratings: &[Rating]) -> Result<()> {
     build_inner(db, ratings, None)
 }
 
-/// `build`, unless nothing it reads changed: the metrics stage did not run, and the rating files and the params are
-/// the same as at the last build. Returns the run for the history.
+/// What the ratings are computed from: the rating files and the params.
+pub fn signature(ratings: &[Rating], params: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    format!("{:?}", (ratings, params)).hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// After the metrics stage (`stage`): `build` when the players were ranked again, or when the rating files or the
+/// params changed (`sig`, from `signature`); only the rows of `player_list` of the players whose averages moved when
+/// they were not ranked again; nothing when nothing moved. Returns the run for the history.
 pub fn build_stage(
     db: &Db,
     ratings: &[Rating],
-    params: &str,
-    metrics_changed: bool,
+    sig: &str,
+    stage: &metrics::StageOut,
 ) -> Result<Run> {
-    use std::hash::{Hash, Hasher};
     let started = Instant::now();
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    format!("{:?}", (ratings, params)).hash(&mut h);
-    let sig = format!("{:016x}", h.finish());
-    let same = db.with(|conn| {
+    let run = |outcome: &'static str, rows: Option<i64>| Run {
+        model: "ratings".into(),
+        outcome,
+        ms: started.elapsed().as_secs_f64() * 1000.0,
+        rows,
+    };
+    let tables = [
+        "rating_catalog",
+        "rating_i18n",
+        "rating_weights",
+        "rating_settings",
+        "player_rating",
+        "player_list",
+        "player_champion_percentiles",
+    ];
+    let (built, known) = db.with(|conn| {
         metrics::state_table(conn)?;
-        let tables = [
-            "rating_catalog",
-            "rating_i18n",
-            "rating_weights",
-            "rating_settings",
-            "player_rating",
-            "player_list",
-            "player_champion_percentiles",
-        ];
-        Ok(!metrics_changed
-            && tables
+        Ok((
+            tables
                 .iter()
-                .all(|t| crate::transform::table_exists(conn, t).unwrap_or(false))
-            && metrics::state_read(conn).get("ratings") == Some(&sig))
+                .all(|t| crate::transform::table_exists(conn, t).unwrap_or(false)),
+            metrics::state_read(conn).get("ratings").map(String::as_str) == Some(sig),
+        ))
     })?;
-    if same {
-        println!("  ratings: up to date");
-        return Ok(Run {
-            model: "ratings".into(),
-            outcome: "skipped",
-            ms: started.elapsed().as_secs_f64() * 1000.0,
-            rows: None,
-        });
+    if built && known && !stage.ranked {
+        if !stage.changed {
+            println!("  ratings: up to date");
+            return Ok(run("skipped", None));
+        }
+        // The players' averages moved, the ranking did not: the list shows their games with the last ranking.
+        let rows = db.with(|conn| {
+            crate::db::transaction(conn, || {
+                let filter = " AND player_id IN (SELECT player_id FROM _agg_players)";
+                metrics::player_list(conn, &scores_sql(ratings, filter), true)?;
+                let n = count(conn, "_agg_players")?;
+                conn.execute_batch("DROP TABLE _agg_players")?;
+                Ok(n)
+            })
+        })?;
+        return Ok(run("appended", Some(rows)));
     }
-    build_inner(db, ratings, Some(&sig))?;
+    build_inner(db, ratings, Some(sig))?;
     db.with(|conn| {
-        Ok(Run {
-            model: "ratings".into(),
-            outcome: "full",
-            ms: started.elapsed().as_secs_f64() * 1000.0,
-            rows: Some(count(conn, "player_rating")?),
-        })
+        conn.execute_batch("DROP TABLE IF EXISTS _agg_players")?;
+        Ok(run("full", Some(count(conn, "player_rating")?)))
     })
+}
+
+/// The scores of `player_list`: one per rating, in the order of their names, of the main role on all champions
+/// (`filter`: more conditions on `player_rating`, starting with ` AND`).
+fn scores_sql(ratings: &[Rating], filter: &str) -> String {
+    let mut names: Vec<&str> = ratings.iter().map(|r| r.name.as_str()).collect();
+    names.sort_unstable();
+    if names.is_empty() {
+        return metrics::NO_SCORES.to_string();
+    }
+    format!(
+        "SELECT player_id, role, period_days, [{}] FROM player_rating WHERE champion IS NULL{filter} GROUP BY player_id, role, period_days",
+        names
+            .iter()
+            .map(|n| format!("max(score) FILTER (WHERE rating = '{}')", n.replace('\'', "''")))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
 }
 
 /// `sig`: the signature of the rating files and the params, kept in the state with the tables.
@@ -404,23 +438,8 @@ fn build_tables(conn: &Connection, ratings: &[Rating], sig: Option<&str>) -> Res
             count(conn, "player_rating")?,
             t.elapsed()
         );
-        // The scores of the main role, all champions, in the list of players: one per rating, in the order of their
-        // names (the API sorts on them without reading `player_rating`).
-        let mut names: Vec<&str> = ratings.iter().map(|r| r.name.as_str()).collect();
-        names.sort_unstable();
-        let scores = if names.is_empty() {
-            metrics::NO_SCORES.to_string()
-        } else {
-            format!(
-                "SELECT player_id, role, period_days, [{}] FROM player_rating WHERE champion IS NULL GROUP BY player_id, role, period_days",
-                names
-                    .iter()
-                    .map(|n| format!("max(score) FILTER (WHERE rating = '{}')", n.replace('\'', "''")))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        };
-        metrics::player_list(conn, &scores).context("ratings: list of players")?;
+        metrics::player_list(conn, &scores_sql(ratings, ""), false)
+            .context("ratings: list of players")?;
         Ok(())
     }
 }

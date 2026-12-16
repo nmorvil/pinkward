@@ -222,6 +222,8 @@ fn players_with_a_game_leaving_a_period_are_computed_again() {
         params: String::new(),
         db_name,
         arrival: false,
+        rank_interval_us: 0,
+        ratings_sig: String::new(),
     };
     build_stage(&db, &ms, Some(&stage), &BTreeSet::new()).unwrap();
     let rows = |db: &Db, who: &str| -> String {

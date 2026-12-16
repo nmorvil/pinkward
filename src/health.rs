@@ -52,6 +52,8 @@ struct State {
     /// New matches of the last successful collection pass.
     collect_matches: Option<u64>,
     transform: Pass,
+    /// End of the last pass that ranked the players again (references, percentiles, ratings).
+    ranked_at: Option<DateTime<Utc>>,
     /// Riot answered 401 or 403: the key is invalid or expired. Cleared by a pass that succeeds.
     key_refused: bool,
     /// The collection is paused: less than `min_free_gb` free.
@@ -68,14 +70,26 @@ fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
     f(&mut state().lock().expect("health poisoned"))
 }
 
-/// Called once by `main`: the data directory whose disk is watched, and the last pass recorded in the database.
-pub fn init(dir: &Path, min_free_gb: f64, last_transform: Option<DateTime<Utc>>) {
+/// Called once by `main`: the data directory whose disk is watched, and the last pass and ranking recorded in the
+/// database.
+pub fn init(
+    dir: &Path,
+    min_free_gb: f64,
+    last_transform: Option<DateTime<Utc>>,
+    last_ranking: Option<DateTime<Utc>>,
+) {
     with(|s| {
         s.dir = dir.to_path_buf();
         s.min_free_gb = min_free_gb;
         s.started = Some(Utc::now());
         s.transform.last_ok_at = last_transform;
+        s.ranked_at = last_ranking;
     })
+}
+
+/// The last ranking, as recorded in the database after a transform pass.
+pub fn ranked(at: Option<DateTime<Utc>>) {
+    with(|s| s.ranked_at = at)
 }
 
 /// Free space on the file system of `dir`, in bytes.
@@ -182,6 +196,8 @@ pub fn report() -> Value {
         if s.transform.last_error.is_some() {
             problems.push("last_transform_failed");
         }
+        let mut transform = s.transform.json();
+        transform["last_ranked_at"] = at(&s.ranked_at);
         let mut collect = s.collect.json();
         collect["last_new_matches"] = json!(s.collect_matches);
         collect["key_refused"] = json!(s.key_refused);
@@ -191,7 +207,7 @@ pub fn report() -> Value {
             "problems": problems,
             "started_at": at(&s.started),
             "collect": collect,
-            "transform": s.transform.json(),
+            "transform": transform,
             "disk": {
                 "free_gb": free.map(|g| (g * 10.0).round() / 10.0),
                 "min_free_gb": s.min_free_gb,
@@ -213,7 +229,7 @@ mod tests {
     // The only test touching the process-wide state.
     #[test]
     fn a_refused_key_and_a_low_disk_are_reported_until_a_pass_succeeds() {
-        init(Path::new("."), 1e9, None);
+        init(Path::new("."), 1e9, None, None);
         assert!(!disk_allows_collection());
         let e = anyhow::Error::new(crate::riot::KeyRefused("401 on match-v5".into()))
             .context("listing");
@@ -228,9 +244,10 @@ mod tests {
             .unwrap()
             .contains("refused the key"));
         assert!(r["transform"]["last_ok_at"].is_string());
+        assert!(r["transform"]["last_ranked_at"].is_null());
         assert!(r["disk"]["free_gb"].as_f64().unwrap() > 0.0);
 
-        init(Path::new("."), 0.0, None);
+        init(Path::new("."), 0.0, None, None);
         assert!(disk_allows_collection());
         start(Kind::Collect).ok();
         let r = report();

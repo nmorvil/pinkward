@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 
-use super::aggregate::{aggregate, ChampionMetrics};
+use super::aggregate::{aggregate, rank, ChampionMetrics};
 use super::masks::{arrival_ranges, Masks};
 use super::model::{Grain, Metric};
 #[cfg(test)]
@@ -43,6 +43,11 @@ pub struct Stage<'a> {
     pub db_name: String,
     /// Incremental tables carry `_arrival` (`[storage] arrival`).
     pub arrival: bool,
+    /// The players are ranked again (references, percentiles, ratings, `player_list`) when the last ranking is at
+    /// least this old (µs; 0: at every pass), or when something else than their averages changed.
+    pub rank_interval_us: i64,
+    /// The ratings as the ratings stage computes them (`ratings::signature`): a change ranks again.
+    pub ratings_sig: String,
 }
 
 /// One unit of work of a pass, for the history (`_run_stats`).
@@ -60,6 +65,10 @@ pub struct StageOut {
     pub runs: Vec<Run>,
     /// Anything the ratings read was rebuilt.
     pub changed: bool,
+    /// The players were ranked again: the ratings and `player_list` are to be computed again in full. Else, when
+    /// `changed`, only the rows of `player_list` of the players whose averages were computed again
+    /// (`_agg_players`, left for the ratings stage).
+    pub ranked: bool,
 }
 
 enum How {
@@ -72,6 +81,15 @@ enum How {
     /// Computed again for every game.
     Full,
 }
+
+/// What a ranking writes: the metrics stage ranks again when one is missing.
+const RANKED: [&str; 5] = [
+    "metric_reference",
+    "player_percentiles",
+    "player_champion_percentiles",
+    "player_rating",
+    "player_list",
+];
 
 const OUTPUTS: [&str; 10] = [
     "metric_catalog",
@@ -91,7 +109,7 @@ const OUTPUTS: [&str; 10] = [
 pub fn build(db: &Db, metrics: &[Metric]) -> Result<()> {
     build_stage(db, metrics, None, &BTreeSet::new())?;
     // Without the ratings stage, the list of players has no rating.
-    db.with(|c| player_list(c, NO_SCORES))
+    db.with(|c| player_list(c, NO_SCORES, false))
 }
 
 /// The scores of `player_list` when there is no rating.
@@ -216,11 +234,32 @@ pub fn build_stage(
                 }
             })
             .collect();
+        // `PINKWARD_NOW` (epoch µs) sets the moment by hand: two passes then compare, whatever time they run at.
+        let now_us: i64 = match std::env::var("PINKWARD_NOW") {
+            Ok(v) => v.trim().parse().context("PINKWARD_NOW: epoch microseconds")?,
+            Err(_) => conn.query_row("SELECT epoch_us(get_current_timestamp())", [], |r| r.get(0))?,
+        };
+        // The players are ranked at most every `rank_interval_us`, unless what they are ranked by changed: their averages
+        // move with every lot, but a ranking reads every player. The averages computed since the last ranking wait
+        // for the next one (`pending`), which a pass with nothing new also makes once it is due.
+        let ranked_at: Option<i64> = state.get("rank_now").and_then(|v| v.parse().ok());
+        let pending = !metrics.is_empty()
+            && (ranked_at.is_none() || state.get("agg_now") != state.get("rank_now"));
+        let rank_due = match stage {
+            None => true,
+            Some(st) => {
+                st.rank_interval_us <= 0
+                    || ranked_at.is_none_or(|at| now_us - at >= st.rank_interval_us)
+                    || state.get("ratings") != Some(&st.ratings_sig)
+                    || !RANKED.iter().all(|t| exists(conn, t))
+            }
+        };
         if stage.is_some()
             && outputs_exist
             && new_matches == 0
             && how.iter().all(|h| matches!(h, How::Keep))
             && state.get("stage") == Some(&stage_sig)
+            && !(pending && rank_due)
         {
             conn.execute_batch("DROP TABLE IF EXISTS _metric_new")?;
             println!("  metrics: up to date");
@@ -231,7 +270,7 @@ pub fn build_stage(
         crate::transform::mark("metrics: state");
 
         // The whole stage is one transaction: one commit, and the API sees every table change at once.
-        let res = crate::db::transaction(conn, || -> Result<Vec<Run>> {
+        let res = crate::db::transaction(conn, || -> Result<(Vec<Run>, bool)> {
             let t = Instant::now();
             // Written again only when a header changed: an unchanged table is not one more to checkpoint.
             let rows_sig = &catalog_sig;
@@ -263,7 +302,7 @@ pub fn build_stage(
             }
             println!("  metric_catalog: {} rows ({:.1?})", count(conn, "metric_catalog")?, t.elapsed());
             if metrics.is_empty() {
-                return Ok(vec![]);
+                return Ok((vec![], true));
             }
             let all_new = !have_state || !outputs_exist;
             if all_new || !have_state {
@@ -543,11 +582,6 @@ pub fn build_stage(
             // computed again. Everything ranked (references, percentiles) is computed again from the averages.
             // (The formula of the score is part of it: rows computed by another formula are not mixed with the new ones.)
             let agg_sig = hash_of((&vars, &catalog_sig, metrics.iter().map(|m| m.direction.as_str()).collect::<Vec<_>>(), score_sql("d", "a")));
-            // `PINKWARD_NOW` (epoch µs) sets the moment by hand: two passes then compare, whatever time they run at.
-            let now_us: i64 = match std::env::var("PINKWARD_NOW") {
-                Ok(v) => v.trim().parse().context("PINKWARD_NOW: epoch microseconds")?,
-                Err(_) => conn.query_row("SELECT epoch_us(get_current_timestamp())", [], |r| r.get(0))?,
-            };
             conn.execute_batch(&format!("SET VARIABLE pw_now = {now_us}"))?;
             let since_us: Option<i64> = state.get("agg_now").and_then(|v| v.parse().ok());
             let scope = match since_us {
@@ -565,6 +599,17 @@ pub fn build_stage(
             let champions = ChampionMetrics { metrics: champion_list.clone(), full: stage.is_none() || state.get("pcm") != Some(&pcm_sig) };
             let mut sorted = vec![mv_runs];
             sorted.extend(aggregate(conn, &state, &periods, longest, scope, &champions)?);
+            // Averages computed in full, or per champion for another list of metrics, are not mixed with a ranking
+            // of the previous ones.
+            let rank_now = rank_due || scope.is_none() || champions.full;
+            if rank_now {
+                let t = Instant::now();
+                rank(conn, &periods, longest)?;
+                conn.execute_batch("DROP TABLE IF EXISTS _agg_players")?;
+                runs.push(Run { model: "ranking".into(), outcome: "full", ms: t.elapsed().as_secs_f64() * 1000.0, rows: Some(count(conn, "metric_reference")?) });
+            } else {
+                println!("  ranking: kept, {} players to rank at the next one", count(conn, "_agg_players")?);
+            }
             if stage.is_some() {
                 if all_new {
                     conn.execute_batch(
@@ -581,6 +626,9 @@ pub fn build_stage(
                 kv.push(("catalog".into(), catalog_sig));
                 kv.push(("agg".into(), agg_sig));
                 kv.push(("agg_now".into(), now_us.to_string()));
+                if rank_now {
+                    kv.push(("rank_now".into(), now_us.to_string()));
+                }
                 kv.push(("stage".into(), stage_sig.clone()));
                 kv.push(("pcm".into(), pcm_sig.clone()));
                 state_write_all(conn, &kv)?;
@@ -590,9 +638,10 @@ pub fn build_stage(
                 }
             }
             conn.execute_batch("DROP TABLE IF EXISTS _metric_new; DROP TABLE IF EXISTS _metric_moved;")?;
-            Ok(runs)
+            Ok((runs, rank_now))
         });
-        let runs = res?;
+        let (runs, ranked) = res?;
+        out.ranked = ranked;
         crate::transform::mark("metrics: done");
         if std::env::var_os("PINKWARD_TRACE").is_some() {
             for r in &runs {

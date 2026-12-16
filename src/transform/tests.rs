@@ -55,6 +55,8 @@ fn test_cfg(dir: &Path) -> config::Config {
                 .unwrap()
                 .params;
             params.insert("percentile_min_games".to_string(), toml::Value::Integer(1));
+            // ranked at every pass, so that a pass compares with a full one
+            params.insert("rank_interval_minutes".to_string(), toml::Value::Integer(0));
             params
         },
     }
@@ -245,6 +247,8 @@ fn full_pipeline_on_fixtures() {
                 .unwrap()
                 .params;
             params.insert("percentile_min_games".to_string(), toml::Value::Integer(1));
+            // ranked at every pass, so that a pass compares with a full one
+            params.insert("rank_interval_minutes".to_string(), toml::Value::Integer(0));
             params
         },
     };

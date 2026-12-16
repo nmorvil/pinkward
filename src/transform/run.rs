@@ -155,29 +155,31 @@ pub(crate) fn run_pass_report(
         })?;
         println!("  transforms: {:.1?}", started.elapsed());
         mark("transforms");
-        let params = format!("{:?}", cfg.params);
+        let params = cfg.params_sig();
         let deps = plan.metric_deps(&metric_list);
         let stage = metrics::Stage {
             deps: &deps,
             params: params.clone(),
             db_name: st.db_name.clone(),
             arrival: cfg.storage.arrival,
+            rank_interval_us: cfg.rank_interval_minutes()? as i64 * 60_000_000,
+            ratings_sig: ratings::signature(&rating_list, &params),
         };
-        let out = metrics::build_stage(
+        let mut out = metrics::build_stage(
             db,
             &metric_list,
             Some(&stage),
             &ratings::weighted(&rating_list),
         )?;
-        runs.extend(out.runs);
+        runs.extend(std::mem::take(&mut out.runs));
         db.with(|conn| texts::write_categories(conn, &categories))?;
         // Ratings weigh the metrics' percentiles: without metrics there is nothing to rate.
         if !metric_list.is_empty() {
             runs.push(ratings::build_stage(
                 db,
                 &rating_list,
-                &params,
-                out.changed,
+                &stage.ratings_sig,
+                &out,
             )?);
         }
         Ok(())

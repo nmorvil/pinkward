@@ -137,6 +137,118 @@ fn incremental_equals_full(arrival: bool) {
     std::fs::remove_dir_all(&base).ok();
 }
 
+/// With `rank_interval_minutes`, a pass within the interval computes the averages of its games and the players'
+/// rows of the list, and keeps the last ranking; the first pass once it is over ranks, even with nothing new, and
+/// gives what one full pass gives.
+#[test]
+fn the_players_are_ranked_again_once_the_interval_is_over() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let base = std::env::temp_dir().join(format!("pinkward-rank-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (one, two) = (base.join("one"), base.join("two"));
+    std::fs::create_dir_all(&one).unwrap();
+    std::fs::create_dir_all(&two).unwrap();
+    let first: &[(&str, &str, &str)] = &[
+        ("match", "EUW1_1", "match-EUW1_1.json"),
+        ("timeline", "EUW1_1", "timeline-EUW1_1.json"),
+        ("league", "puuid-1", "league-puuid-1.json"),
+        ("account", "puuid-1", "account-puuid-1.json"),
+    ];
+    let second: &[(&str, &str, &str)] = &[
+        ("match", "EUW1_2", "match-EUW1_2.json"),
+        ("match", "EUW1_3", "match-EUW1_3.json"),
+        ("timeline", "EUW1_2", "timeline-EUW1_2.json"),
+    ];
+    let (t, m) = (root.join("transforms"), root.join("metrics"));
+    let db = memory_db();
+    let mut cfg = test_cfg(&one);
+    cfg.storage.arrival = true;
+    cfg.params.insert(
+        "rank_interval_minutes".to_string(),
+        toml::Value::Integer(60),
+    );
+    let rankings = || {
+        scalar_f64(
+            &db,
+            "SELECT count(*)::DOUBLE FROM _run_stats WHERE model = 'ranking'",
+        )
+    };
+    let ranked = [
+        "metric_reference",
+        "player_percentiles",
+        "player_champion_percentiles",
+        "player_rating",
+    ];
+    let tables = |names: &[&str]| -> Vec<(String, (i64, String))> {
+        digest(&db, &[])
+            .into_iter()
+            .filter(|(t, _)| names.contains(&t.as_str()))
+            .collect()
+    };
+
+    write_lot(&one, "2026-12-13", "lot-1.parquet", first);
+    run_once(&cfg, &db, &t, &m).unwrap();
+    assert_eq!(rankings(), 1.0, "the first pass ranks");
+    let last_ranking = tables(&ranked);
+    let averages = tables(&["metric_player"]);
+
+    // within the interval: the averages move, the ranking does not
+    write_lot(&one, "2026-12-14", "lot-2.parquet", second);
+    run_once(&cfg, &db, &t, &m).unwrap();
+    assert_eq!(rankings(), 1.0);
+    assert_eq!(tables(&ranked), last_ranking);
+    assert_ne!(tables(&["metric_player"]), averages);
+    assert_eq!(last_run(&db, "ratings"), "appended");
+    // ... but every player of the period is in the list, with their games of now
+    let stale = scalar_f64(
+        &db,
+        "SELECT count(*)::DOUBLE FROM (SELECT pp.* FROM player_period pp SEMI JOIN players USING (player_id)) pp
+         FULL JOIN player_list l USING (player_id, period_days)
+         WHERE l.games IS DISTINCT FROM pp.games OR l.main_role IS DISTINCT FROM pp.main_role",
+    );
+    assert_eq!(stale, 0.0);
+    let page = db
+        .with(|c| crate::serve::players_page(c, &Default::default()))
+        .unwrap();
+    assert!(page["total"].as_i64().unwrap() > 0, "{page}");
+
+    // nothing new, the interval not over: nothing to do
+    run_once(&cfg, &db, &t, &m).unwrap();
+    assert_eq!(last_run(&db, "metrics"), "skipped");
+    assert_eq!(rankings(), 1.0);
+
+    // an hour later, with nothing new: the averages of the last pass are ranked
+    db.with(|c| {
+        Ok(c.execute_batch(
+            "UPDATE _state_metrics SET value = (value::BIGINT - 3600000000)::VARCHAR WHERE key = 'rank_now'",
+        )?)
+    })
+    .unwrap();
+    run_once(&cfg, &db, &t, &m).unwrap();
+    assert_eq!(rankings(), 2.0);
+    assert_eq!(last_run(&db, "ratings"), "full");
+    // ... and once ranked, nothing is pending
+    run_once(&cfg, &db, &t, &m).unwrap();
+    assert_eq!(rankings(), 2.0);
+
+    // the same lots in one pass
+    write_lot(&two, "2026-12-13", "lot-1.parquet", first);
+    write_lot(&two, "2026-12-14", "lot-2.parquet", second);
+    let fresh = memory_db();
+    let mut full = test_cfg(&two);
+    full.storage.arrival = true;
+    run_once(&full, &fresh, &t, &m).unwrap();
+    // the fit and what the metrics rank depend on the order rows come in (see `incremental_equals_full`)
+    let skip = [
+        "wp_model",
+        "metric_values",
+        "metric_profile",
+        "metric_player",
+    ];
+    assert_eq!(digest(&db, &skip), digest(&fresh, &skip));
+    std::fs::remove_dir_all(&base).ok();
+}
+
 /// A chain of models with random values: a row that is not recomputed keeps its value.
 #[test]
 fn a_new_lot_only_computes_its_own_rows_through_views_and_tables() {
