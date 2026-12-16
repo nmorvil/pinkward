@@ -1,7 +1,7 @@
 // The watchlist: the players a scout marks, kept in this browser (localStorage), and what was seen of them, so that
 // the "Watchlist" screen tells what moved since the last visit. No account: a club shares a list as a file
 // (`exportText`, `importText`). Pure functions, and `WatchStore`, the service that keeps the list in the browser.
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Result, Schema } from "effect"
 import type { ApiPlayer } from "./api.ts"
 
 /** What a player looked like at one moment, over the longest period (games keep adding up there). */
@@ -39,55 +39,85 @@ const VERSION = 1
 /** A visit ends after this long without looking at the watchlist: the next one measures from what it showed. */
 const VISIT_GAP = 30 * 60 * 1000
 
-const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null
-const numOf = (x: unknown): number | null => typeof x === "number" && Number.isFinite(x) ? x : null
-const strOf = (x: unknown): string | null => typeof x === "string" ? x : null
+const Str = Schema.String
+const Num = Schema.Number
 
-const asSeen = (x: unknown): Seen | undefined => {
-  if (!isRecord(x)) return undefined
-  const at = numOf(x["at"])
-  const games = numOf(x["games"])
-  const percentiles = x["percentiles"]
-  if (at === null || games === null || !isRecord(percentiles)) return undefined
-  const values: Record<string, number> = {}
-  for (const [metric, v] of Object.entries(percentiles)) {
-    const n = numOf(v)
-    if (n !== null) values[metric] = n
-  }
+const SeenSchema = Schema.Struct({
+  at: Num,
+  games: Num,
+  tier: Schema.optionalKey(Schema.NullOr(Str)),
+  rank: Schema.optionalKey(Schema.NullOr(Str)),
+  lp: Schema.optionalKey(Schema.NullOr(Num)),
+  role: Schema.optionalKey(Schema.NullOr(Str)),
+  ratingName: Schema.optionalKey(Str),
+  rating: Schema.optionalKey(Schema.NullOr(Num)),
+  percentiles: Schema.Record(Str, Num)
+})
+
+// A file shared between clubs may come from another version or be edited by hand: an entry keeps its player when only
+// its snapshots are unreadable (they are measured again at the next visit), as long as the puuid is there.
+const WatchedSchema = Schema.Struct({
+  puuid: Schema.NonEmptyString,
+  riot_id: Schema.optionalKey(Str),
+  added: Schema.optionalKey(Num),
+  seen: Schema.optionalKey(Schema.Unknown),
+  last: Schema.optionalKey(Schema.Unknown)
+})
+
+const WatchlistFile = Schema.Struct({
+  pinkward: Schema.Literal("watchlist"),
+  version: Schema.Literal(VERSION),
+  players: Schema.Array(Schema.Unknown)
+})
+
+const decodeFile = Schema.decodeUnknownResult(Schema.fromJsonString(WatchlistFile))
+const decodeEntry = Schema.decodeUnknownResult(WatchedSchema)
+const decodeSeen = Schema.decodeUnknownResult(SeenSchema)
+
+const snapshotOf = (raw: unknown): { readonly seen?: Seen } => {
+  const r = raw === undefined ? undefined : decodeSeen(raw)
+  if (r === undefined || Result.isFailure(r)) return {}
+  const x = r.success
   return {
-    at,
-    games,
-    tier: strOf(x["tier"]),
-    rank: strOf(x["rank"]),
-    lp: numOf(x["lp"]),
-    role: strOf(x["role"]),
-    ratingName: typeof x["ratingName"] === "string" ? x["ratingName"] : "",
-    rating: numOf(x["rating"]),
-    percentiles: values
+    seen: {
+      at: x.at,
+      games: x.games,
+      tier: x.tier ?? null,
+      rank: x.rank ?? null,
+      lp: x.lp ?? null,
+      role: x.role ?? null,
+      ratingName: x.ratingName ?? "",
+      rating: x.rating ?? null,
+      percentiles: x.percentiles
+    }
   }
 }
 
-const asEntry = (x: unknown): Watched | undefined => {
-  if (!isRecord(x) || typeof x["puuid"] !== "string" || x["puuid"] === "") return undefined
-  const seen = asSeen(x["seen"])
-  const last = asSeen(x["last"])
+const entryOf = (raw: unknown): Watched | undefined => {
+  const r = decodeEntry(raw)
+  if (Result.isFailure(r)) return undefined
+  const e = r.success
+  const last = snapshotOf(e.last).seen
   return {
-    puuid: x["puuid"],
-    riot_id: typeof x["riot_id"] === "string" ? x["riot_id"] : "",
-    added: typeof x["added"] === "number" ? x["added"] : Date.now(),
-    ...(seen === undefined ? {} : { seen }),
+    puuid: e.puuid,
+    riot_id: e.riot_id ?? "",
+    added: e.added ?? Date.now(),
+    ...snapshotOf(e.seen),
     ...(last === undefined ? {} : { last })
   }
 }
 
-const parse = (text: string): Watchlist | undefined => {
-  try {
-    const raw: unknown = JSON.parse(text)
-    if (!isRecord(raw) || raw["pinkward"] !== "watchlist" || !Array.isArray(raw["players"])) return undefined
-    return raw["players"].flatMap((p) => asEntry(p) ?? [])
-  } catch {
-    return undefined
+const parse = (text: string): { readonly list: Watchlist; readonly dropped: number } | undefined => {
+  const decoded = decodeFile(text)
+  if (Result.isFailure(decoded)) return undefined
+  const list: Array<Watched> = []
+  let dropped = 0
+  for (const raw of decoded.success.players) {
+    const entry = entryOf(raw)
+    if (entry === undefined) dropped++
+    else list.push(entry)
   }
+  return { list, dropped }
 }
 
 const file = (list: Watchlist, keep: (w: Watched) => Watched) =>
@@ -102,21 +132,15 @@ export class WatchStore extends Context.Service<WatchStore, {
 
 /** The list in this browser's `localStorage`. */
 export const WatchStoreLive = Layer.succeed(WatchStore, {
-  read: Effect.sync(() => {
-    try {
-      return parse(localStorage.getItem(KEY) ?? "") ?? []
-    } catch {
-      return []
-    }
-  }),
+  read: Effect.try(() => localStorage.getItem(KEY) ?? "").pipe(
+    Effect.map((text) => parse(text)?.list ?? []),
+    Effect.catch(() => Effect.succeed([]))
+  ),
   write: (list) =>
-    Effect.sync(() => {
-      try {
-        localStorage.setItem(KEY, file(list, (w) => w))
-      } catch {
-        // Storage full or off (private browsing): the list lives as long as the page.
-      }
-    })
+    Effect.try(() => localStorage.setItem(KEY, file(list, (w) => w))).pipe(
+      // Storage full or off (private browsing): the list lives as long as the page.
+      Effect.catch(() => Effect.void)
+    )
 })
 
 /** A new visit (the app opens long after the list was last looked at): the changes are measured from then. */
@@ -184,16 +208,20 @@ export const exportText = (list: Watchlist) =>
 export const importText = (
   list: Watchlist,
   text: string
-): { readonly list: Watchlist; readonly added: number } | undefined => {
+): { readonly list: Watchlist; readonly added: number; readonly dropped: number } | undefined => {
   const incoming = parse(text)
   if (incoming === undefined) return undefined
   const have = new Set(list.map((w) => w.puuid))
-  const fresh = incoming.flatMap((w) => {
+  const fresh = incoming.list.flatMap((w) => {
     if (have.has(w.puuid)) return []
     have.add(w.puuid)
     return [{ puuid: w.puuid, riot_id: w.riot_id, added: w.added }]
   })
-  return { list: fresh.length === 0 ? list : [...list, ...fresh], added: fresh.length }
+  return {
+    list: fresh.length === 0 ? list : [...list, ...fresh],
+    added: fresh.length,
+    dropped: incoming.dropped
+  }
 }
 
 // ---- What moved ---------------------------------------------------------------------------------

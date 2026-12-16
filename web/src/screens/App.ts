@@ -608,7 +608,10 @@ const AppBase = Html.component({
           const tt = toast(m, t("watch.importFailed"), "error")
           return $.set(tt.model).run(tt.dismiss)
         }
-        const tt = toast({ ...m, watch: result.list }, t("watch.imported", { n: num(result.added) }), "ok")
+        const text = result.dropped === 0
+          ? t("watch.imported", { n: num(result.added) })
+          : t("watch.importedDropped", { n: num(result.added), dropped: num(result.dropped) })
+        const tt = toast({ ...m, watch: result.list }, text, "ok")
         return $.set(tt.model).run(SaveWatch.make({ list: result.list }), tt.dismiss)
       }
       case "FailedImport": {
