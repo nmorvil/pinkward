@@ -23,6 +23,11 @@ updates:
       # Local tarballs vendored in web/vendor/ (updated by hand, see web/vendor/README.md).
       - dependency-name: "@effect/ui"
       - dependency-name: "@effect/ui-kit"
+      # Bumped by hand with the Playwright image of .github/workflows/ci.yml, which must have the same version.
+      - dependency-name: "playwright"
+      # The types of the Node version the build runs on (Dockerfile, CI), not the latest.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
