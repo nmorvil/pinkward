@@ -42,7 +42,7 @@ button.ui-mgrid-row:focus-visible { outline: 2px solid var(--focus); outline-off
 .ui-mgrid-pop {
   inset: auto var(--s4) var(--s4); width: auto; max-width: 440px; margin: 0 auto; padding: var(--s4);
   border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface-2); color: var(--ink);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-pop);
 }
 .ui-mgrid-pop-name { display: block; margin-bottom: var(--s1); font-weight: var(--w-medium); }
 .ui-mgrid-pop p { margin: 0; color: var(--ink-2); font-size: var(--text-sm); line-height: 1.5; }

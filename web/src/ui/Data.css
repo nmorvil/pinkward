@@ -22,7 +22,7 @@
 .ui-tile.has-pop:hover > .ui-tile-pop, .ui-tile.has-pop:focus-within > .ui-tile-pop { display: block; }
 .ui-tiles > .ui-tile.has-pop:nth-child(even) > .ui-tile-pop { left: auto; right: 0; }
 /* On a phone the pop spans the row of tiles instead of hanging from one tile. */
-@media (max-width: 700px) {
+@media (max-width: 600px) {
   .ui-tiles { position: relative; }
   .ui-tile.has-pop { position: static; }
   .ui-tile-pop, .ui-tiles > .ui-tile.has-pop:nth-child(even) > .ui-tile-pop { left: 0; right: 0; width: auto; max-width: none; }

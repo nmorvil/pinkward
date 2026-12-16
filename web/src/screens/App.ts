@@ -1,7 +1,7 @@
 // The application's shell: the sidebar, the top bar, the command palette, the route (Effect UI's Router, `routes.ts`)
 // and what the screens share (the period, the catalogs, the watchlist). Each screen is a component that owns its own
 // state and loads: `scouting.ts`, `player.ts`, `compare.ts`, `watch.ts`, and the pages of `pages.ts`.
-import { Command, Component, Mount, Router, Subscription, UiSchema, View } from "@effect/ui"
+import { Command, Component, Head, Mount, Router, Subscription, UiSchema, View } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Option, Schema, Stream } from "effect"
 import {
@@ -258,7 +258,8 @@ class DismissToast extends Command.Service<DismissToast>()("pinkward/DismissToas
 
 // A parked screen (see the view) must not keep or take the focus, nor be read: `inert`, and the focus left in it (the
 // row clicked) goes. Both make the browser compute styles and layout at once: done once the switch is on screen, not
-// in the frame that shows it.
+// in the frame that shows it. The screen shown takes the focus once it is settled, so a route change does not leave
+// focus on the body or the parked element.
 const Parked = Mount.make(
   "Parked",
   { args: { parked: Schema.Boolean } },
@@ -273,6 +274,7 @@ const Parked = Mount.make(
               const focused = document.activeElement
               if (parked && focused instanceof HTMLElement && node.contains(focused)) focused.blur()
               if (node.hasAttribute("inert") !== parked) node.toggleAttribute("inert", parked)
+              if (!parked) node.focus({ preventScroll: true })
               resume(Effect.void)
             })
           })
@@ -331,6 +333,22 @@ type Model = typeof Model.Type
 
 const onScouting = (route: AppRoute) => route._tag === "Scouting" || route._tag === "NotFound"
 const searchOfRoute = (route: AppRoute): Search => route._tag === "Scouting" ? route.search : {}
+
+const routeTitle = (route: AppRoute): string => {
+  switch (route._tag) {
+    case "Scouting":
+    case "NotFound":
+      return t("app.scouting")
+    case "Player":
+      return t("app.player")
+    case "Compare":
+      return t("app.compare")
+    case "Watch":
+      return t("watch.title")
+    case "Page":
+      return pageAt(route.params.path)?.label() ?? t("app.scouting")
+  }
+}
 
 /** The scouting address with these filters and this period. */
 const scoutingWith = (search: Search, period: string) =>
@@ -662,6 +680,7 @@ const AppBase = Html.component({
           ))))
     ]
   },
+  head: ({ model }) => [Head.title(`${routeTitle(model.route)} · Pinkward`)],
   view: (h, model) => {
     const route = model.route
     if (route._tag === "Page" && pageAt(route.params.path)?.bare === true) {
@@ -804,29 +823,31 @@ const AppBase = Html.component({
       h.div.class("app-main").children(
         Topbar(h, { onMenu: Msg.OpenedMenu(), crumbs }),
         model.scoutingSeen &&
-          h.main.key("scouting").class(`${hidden(onTable)} fill`).onMount(Parked({ parked: !onTable })).children(
-            ScoutingPage(h, {
-              key: "scouting",
-              props: {
-                search,
-                period: model.period,
-                active: onTable,
-                catalog: catalogOf,
-                ratings,
-                championNames: names,
-                watch
-              },
-              onEmit: {
-                Opened: ({ id }) => Msg.OpenedPlayer({ id }),
-                Hovered: ({ id }) => Msg.HoveredRow({ id }),
-                OpenedChampions: () => Msg.OpenedPalette({ mode: "champion" }),
-                ToggledWatch: ({ puuid, riotId }) => Msg.ToggledWatch({ puuid, riotId })
-              }
-            })
-          ),
+          h.main.key("scouting").class(`${hidden(onTable)} fill`).attr("tabindex", "-1")
+            .onMount(Parked({ parked: !onTable })).children(
+              ScoutingPage(h, {
+                key: "scouting",
+                props: {
+                  search,
+                  period: model.period,
+                  active: onTable,
+                  catalog: catalogOf,
+                  ratings,
+                  championNames: names,
+                  watch
+                },
+                onEmit: {
+                  Opened: ({ id }) => Msg.OpenedPlayer({ id }),
+                  Hovered: ({ id }) => Msg.HoveredRow({ id }),
+                  OpenedChampions: () => Msg.OpenedPalette({ mode: "champion" }),
+                  ToggledWatch: ({ puuid, riotId }) => Msg.ToggledWatch({ puuid, riotId })
+                }
+              })
+            ),
         body !== false &&
           h.main.key(`screen ${otherKey}`).class(`${hidden(!onTable)}${other?._tag === "Watch" ? " fill" : ""}`)
-            .onMount(Parked({ parked: onTable })).children(body, other?._tag !== "Watch" && Legal(h))
+            .attr("tabindex", "-1").onMount(Parked({ parked: onTable }))
+            .children(body, other?._tag !== "Watch" && Legal(h))
       ),
       palette !== "" && CommandPalette(h, {
         key: "palette",

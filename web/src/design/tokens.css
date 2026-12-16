@@ -9,18 +9,30 @@
   --surface-3: #1b1c1e;
   --line: #1f2023;
   --line-strong: #2a2b2f;
+  --line-hover: #3a3b40;
   --hover: rgb(255 255 255 / 0.04);
   --active: rgb(255 255 255 / 0.07);
   --scrim: rgb(0 0 0 / 0.6);
+  --selection: rgb(255 255 255 / 0.2);
+  --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.5);
 
   /* Text */
   --ink: #f7f8f8;
   --ink-2: #8a8f98;
-  --ink-3: #62666d;
+  /* Muted text: 4.98:1 on --surface-3 (WCAG AA). */
+  --ink-3: #868b93;
+  --ink-hover: rgb(247 248 248 / 0.86);
+  --ink-active: rgb(247 248 248 / 0.72);
+  /* Decorative chart marks and strokes only, never text. */
+  --mark-muted: #62666d;
   --on-primary: #08090a;
+  --kbd-on-primary: rgb(8 9 10 / 0.08);
+  --kbd-on-primary-border: rgb(8 9 10 / 0.2);
 
   /* Focus: a thin, low-opacity white ring */
   --focus: rgb(255 255 255 / 0.5);
+  --focus-border: rgb(255 255 255 / 0.4);
+  --focus-border-soft: rgb(255 255 255 / 0.35);
   --ring: 0 0 0 3px rgb(255 255 255 / 0.12);
 
   /* Percentile scale: the only color in the interface (the scale will be tuned) */
@@ -46,6 +58,8 @@
   --density-5: rgb(255 255 255 / 0.95);
   --win: #4cb782;
   --loss: #eb5757;
+  --win-bg: rgb(76 183 130 / 0.14);
+  --loss-bg: rgb(235 87 87 / 0.14);
 
   /* Typography */
   --font: "Inter Variable", Inter, system-ui, sans-serif;
@@ -103,6 +117,9 @@
   --chart-text-sm: 11px;
   --chart-text-lg: 14px;
   --chart-zoom: 1;
+  /* Chart overlays: white at low opacity. */
+  --chart-poly-fill: rgb(255 255 255 / 0.1);
+  --chart-area-fill: rgb(255 255 255 / 0.06);
   --chart-dot-r: 4.5px;
   --chart-dot-r-hi: 7px;
   --chart-mark-r: 9px;

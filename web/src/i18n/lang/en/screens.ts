@@ -1,6 +1,8 @@
 export const screens = {
   "app.screens": "Screens",
   "app.scouting": "Scouting",
+  "app.player": "Player",
+  "app.compare": "Compare",
   "app.kit": "Component kit",
   "app.library": "Library",
   "app.players": "Players",

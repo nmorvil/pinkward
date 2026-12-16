@@ -8,6 +8,7 @@
    `pointer-events`): that would compute the style of every element again. The screen shown is above, and takes the
    clicks. Opaque (`--bg`, the page's): text in a transparent layer loses its subpixel smoothing. */
 .app-main > .app-body { grid-area: 2 / 1; position: relative; z-index: 1; will-change: opacity; background: var(--bg); }
+.app-main > .app-body:focus, .app-main > .app-body:focus-visible { outline: none; box-shadow: none; }
 .app-main > .app-body.parked { opacity: 0; z-index: 0; }
 .app-body { --page-x: var(--s6); --page-top: var(--s4); flex: 1; min-height: 0; overflow-y: auto; padding: var(--page-top) var(--page-x) var(--s8); }
 .app-body.fill { overflow: hidden; display: flex; flex-direction: column; padding-bottom: var(--s4); }
@@ -75,7 +76,7 @@
 .watch .app-head-actions { flex-wrap: wrap; }
 .wl-moves { display: inline-flex; align-items: center; gap: var(--s3); min-width: 0; overflow: hidden; }
 .pl-watch[aria-pressed="true"] .ui-icon { fill: currentColor; }
-@media (max-width: 700px) {
+@media (max-width: 600px) {
   .app-page.scouting .ui-dt:has(.sc-player) { --dt-first: 176px; }
 }
 

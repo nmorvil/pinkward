@@ -13,8 +13,8 @@
 .ui-btn.icon.sm { width: var(--control-sm); }
 
 .ui-btn.primary { background: var(--ink); color: var(--on-primary); }
-.ui-btn.primary:hover:not(:disabled) { background: rgb(247 248 248 / 0.86); }
-.ui-btn.primary:active:not(:disabled) { background: rgb(247 248 248 / 0.72); }
+.ui-btn.primary:hover:not(:disabled) { background: var(--ink-hover); }
+.ui-btn.primary:active:not(:disabled) { background: var(--ink-active); }
 
 .ui-btn.secondary { background: var(--surface-2); border-color: var(--line-strong); color: var(--ink); }
 .ui-btn.secondary:hover:not(:disabled) { background: var(--surface-3); }
@@ -47,4 +47,4 @@
   background: var(--surface-1); color: var(--ink-2);
   font: var(--w-medium) 11px / 1 var(--font); letter-spacing: 0;
 }
-.ui-btn.primary .ui-kbd { background: rgb(8 9 10 / 0.08); border-color: rgb(8 9 10 / 0.2); color: var(--on-primary); }
+.ui-btn.primary .ui-kbd { background: var(--kbd-on-primary); border-color: var(--kbd-on-primary-border); color: var(--on-primary); }

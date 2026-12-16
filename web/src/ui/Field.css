@@ -8,8 +8,8 @@
 .ui-input.sm { height: var(--control-sm); font-size: var(--text-sm); }
 .ui-input.mono { font-family: var(--mono); }
 .ui-input::placeholder, .ui-search-input::placeholder { color: var(--ink-3); }
-.ui-input:hover:not(:disabled), .ui-search:hover { border-color: #3a3b40; }
-.ui-input:focus-visible, .ui-search:focus-within { outline: none; border-color: rgb(255 255 255 / 0.4); box-shadow: var(--ring); }
+.ui-input:hover:not(:disabled), .ui-search:hover { border-color: var(--line-hover); }
+.ui-input:focus-visible, .ui-search:focus-within { outline: none; border-color: var(--focus-border); box-shadow: var(--ring); }
 .ui-input:disabled { opacity: 0.4; }
 .ui-input[aria-invalid="true"] { border-color: var(--ink); }
 
