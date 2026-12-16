@@ -5,13 +5,12 @@ import { Tooltip as KitTooltip } from "@effect/ui-kit"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { IconButton, Kbd } from "./Button.ts"
+import { closed, DisclosureModel, disclosureUpdate, ignore } from "./disclosure.ts"
 import type { IconName } from "./Icon.ts"
 
-const ignore = () => undefined
-
 const TipMsg = UiSchema.TaggedEnum({
-  RequestedOpenTip: {},
-  RequestedCloseTip: {},
+  RequestedOpen: {},
+  RequestedClose: {},
   ClickedTrigger: { touch: Schema.Boolean }
 })
 const TipEvents = UiSchema.TaggedEnum({ Clicked: {} })
@@ -28,16 +27,15 @@ const TooltipBase = Html.component({
     pressed: Schema.optional(Schema.Boolean),
     disabled: Schema.optional(Schema.Boolean)
   }),
-  model: Schema.Struct({ open: Schema.Boolean }),
+  model: DisclosureModel,
   message: TipMsg,
   events: TipEvents,
   slots: ["trigger"],
-  restore: () => ({ open: false })
+  restore: closed
 }).make({
-  init: () => ({ open: false }),
+  init: closed,
   update: {
-    RequestedOpenTip: ($) => $.evolve({ open: true }),
-    RequestedCloseTip: ($) => $.evolve({ open: false }),
+    ...disclosureUpdate,
     // On touch there is no hover: tapping the button shows the tooltip (it closes by tapping elsewhere).
     ClickedTrigger: ($, { touch }) => $.evolve({ open: touch }).emit(TipEvents.Clicked())
   },
@@ -45,7 +43,7 @@ const TooltipBase = Html.component({
     const p = h.props
     return KitTooltip(h, {
       props: { open: model.open, sideOffset: 6, delay: 350, side: p.side ?? "bottom" },
-      onEmit: { RequestedOpen: () => TipMsg.RequestedOpenTip(), RequestedClose: () => TipMsg.RequestedCloseTip() },
+      onEmit: { RequestedOpen: () => TipMsg.RequestedOpen(), RequestedClose: () => TipMsg.RequestedClose() },
       view: (tip) =>
         h.span.class("ui-tip").children(
           tip.trigger(

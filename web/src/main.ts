@@ -28,8 +28,8 @@ const ApiLayer = new URLSearchParams(location.search).get("mock") === "1"
   : ApiLive
 
 // The router follows the address (`#/player/<puuid>`) and announces the new screen's title; the screens keep their
-// own scroll areas, and `Parked` in `App.ts` moves focus to the active screen (the router's own focus does not see
-// the parked screens).
+// own scroll areas, and `Parked` in `shell-commands.ts` moves focus to the active screen (the router's own focus
+// does not see the parked screens).
 const RouterLayer = BrowserRouter.layerHash({ routes: AppRoute, scroll: false, focus: false, announce: true })
 
 const Main = BrowserHost.mount(App, appProps, document.getElementById("root")!).pipe(

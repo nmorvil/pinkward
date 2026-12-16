@@ -1,15 +1,11 @@
 // A popover anchored to a button (column settings, short detail). Focus and placement come from @effect/ui-kit.
-import { UiSchema } from "@effect/ui"
 import type { View } from "@effect/ui"
 import { Popover as KitPopover } from "@effect/ui-kit"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { Button, IconButton } from "./Button.ts"
+import { closed, DisclosureModel, DisclosureMsg, disclosureUpdate, ignore } from "./disclosure.ts"
 import type { IconName } from "./Icon.ts"
-
-const ignore = () => undefined
-
-const PopMsg = UiSchema.TaggedEnum({ RequestedOpenPopover: {}, RequestedClosePopover: {} })
 
 const PopoverBase = Html.component({
   name: "Popover",
@@ -19,23 +15,20 @@ const PopoverBase = Html.component({
     icon: Schema.optional(Schema.String),
     trigger: Schema.optional(Schema.String)
   }),
-  model: Schema.Struct({ open: Schema.Boolean }),
-  message: PopMsg,
+  model: DisclosureModel,
+  message: DisclosureMsg,
   slots: ["body"],
-  restore: () => ({ open: false })
+  restore: closed
 }).make({
-  init: () => ({ open: false }),
-  update: {
-    RequestedOpenPopover: ($) => $.evolve({ open: true }),
-    RequestedClosePopover: ($) => $.evolve({ open: false })
-  },
+  init: closed,
+  update: disclosureUpdate,
   view: (h, model) => {
     const p = h.props
     return KitPopover(h, {
       props: { open: model.open, side: "bottom", align: p.align ?? "start", sideOffset: 6 },
       onEmit: {
-        RequestedOpen: () => PopMsg.RequestedOpenPopover(),
-        RequestedClose: () => PopMsg.RequestedClosePopover(),
+        RequestedOpen: () => DisclosureMsg.RequestedOpen(),
+        RequestedClose: () => DisclosureMsg.RequestedClose(),
         Settled: ignore
       },
       view: (popover) =>

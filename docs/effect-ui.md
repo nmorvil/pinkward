@@ -64,7 +64,9 @@ README to move to a newer one).
 
 | What | Where |
 | --- | --- |
-| The shell: sidebar, top bar, palette, what the screens share | `web/src/screens/App.ts` |
+| The shell: model, update, view composition | `web/src/screens/App.ts` |
+| The shell's views: lazy screens, sidebar, top bar, palette wiring, legal notice | `web/src/screens/shell.ts` |
+| The shell's Commands and mounts (catalog, ratings, watchlist, prefetch, toast timer, parked screen) | `web/src/screens/shell-commands.ts` |
 | The addresses | `web/src/screens/routes.ts` |
 | The screens (components) | `scouting.ts`, `player.ts`, `compare.ts`, `watch.ts` in `web/src/screens/` |
 | A self-contained screen (its own component) | `web/src/screens/pages.ts`, example in `web/src/examples/metricsPage.ts` |

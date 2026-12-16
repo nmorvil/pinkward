@@ -50,7 +50,7 @@ const resultsOf = (items: ReadonlyArray<CommandItem>, query: string) => {
   return found.slice(0, MAX)
 }
 
-/** The palette as a component (`App.ts` loads it on first use with `Component.lazy`). */
+/** The palette as a component (`shell.ts` loads it on first use with `Component.lazy`). */
 export const CommandPaletteComponent = Html.component({
   name: "CommandPalette",
   props: Props,

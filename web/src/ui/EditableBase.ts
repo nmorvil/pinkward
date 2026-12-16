@@ -1,34 +1,28 @@
 // The editable chip's component: a chip body that opens a popover panel. Loaded by `Chip.ts` on demand.
-import { UiSchema } from "@effect/ui"
 import { Popover as KitPopover } from "@effect/ui-kit"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { t } from "../i18n/index.ts"
+import { closed, DisclosureModel, DisclosureMsg, disclosureUpdate, ignore } from "./disclosure.ts"
 import { Icon } from "./Icon.ts"
-
-const ignore = () => undefined
-const EditMsg = UiSchema.TaggedEnum({ RequestedOpenEditor: {}, RequestedCloseEditor: {} })
 
 export const EditableBase = Html.component({
   name: "EditableChip",
   props: Schema.Struct({ name: Schema.String, value: Schema.String }),
-  model: Schema.Struct({ open: Schema.Boolean }),
-  message: EditMsg,
+  model: DisclosureModel,
+  message: DisclosureMsg,
   slots: ["body"],
-  restore: () => ({ open: false })
+  restore: closed
 }).make({
-  init: () => ({ open: false }),
-  update: {
-    RequestedOpenEditor: ($) => $.evolve({ open: true }),
-    RequestedCloseEditor: ($) => $.evolve({ open: false })
-  },
+  init: closed,
+  update: disclosureUpdate,
   view: (h, model) => {
     const p = h.props
     return KitPopover(h, {
       props: { open: model.open, side: "bottom", align: "start", sideOffset: 6 },
       onEmit: {
-        RequestedOpen: () => EditMsg.RequestedOpenEditor(),
-        RequestedClose: () => EditMsg.RequestedCloseEditor(),
+        RequestedOpen: () => DisclosureMsg.RequestedOpen(),
+        RequestedClose: () => DisclosureMsg.RequestedClose(),
         Settled: ignore
       },
       view: (popover) =>

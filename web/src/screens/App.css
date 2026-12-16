@@ -80,7 +80,7 @@
   .app-page.scouting .ui-dt:has(.sc-player) { --dt-first: 176px; }
 }
 
-/* Riot's legal notice and the link to the source (`Legal` in App.ts). */
+/* Riot's legal notice and the link to the source (`Legal` in shell.ts). */
 .app-legal { display: flex; flex-direction: column; gap: var(--s2); color: var(--ink-3); font-size: var(--text-xs); line-height: 1.45; }
 .app-legal p { margin: 0; }
 .app-body > .app-legal { max-width: 720px; margin: var(--s8) auto 0; padding: var(--s4); align-items: center; text-align: center; }

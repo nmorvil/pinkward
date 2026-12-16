@@ -1,7 +1,8 @@
-// The application's shell: the sidebar, the top bar, the command palette, the route (Effect UI's Router, `routes.ts`)
-// and what the screens share (the period, the catalogs, the watchlist). Each screen is a component that owns its own
-// state and loads: `scouting.ts`, `player.ts`, `compare.ts`, `watch.ts`, and the pages of `pages.ts`.
-import { Command, Component, Head, Mount, Router, Subscription, UiSchema, View } from "@effect/ui"
+// The application's shell: its model and update, the route (Effect UI's Router, `routes.ts`) and what the screens share
+// (the period, the catalogs, the watchlist). Its view parts are in `shell.ts` and its Commands in `shell-commands.ts`.
+// Each screen is a component that owns its own state and loads: `scouting.ts`, `player.ts`, `compare.ts`, `watch.ts`,
+// and the pages of `pages.ts`.
+import { Command, Component, Head, Router, Subscription, View } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Option, Schema, Stream } from "effect"
 import {
@@ -9,7 +10,6 @@ import {
   ApiPlayer,
   ApiRatingInfo,
   Catalog,
-  catalog,
   type ChampionNames,
   championNames,
   championRefs,
@@ -18,13 +18,9 @@ import {
   player,
   playerContext,
   players,
-  prefetchPlayer,
-  ratingCatalog,
-  swr,
-  userWaiting,
-  viaApi
+  swr
 } from "../data/api.ts"
-import { API_ROLE, defaultRating, splitId, toRole } from "../data/derive.ts"
+import { API_ROLE, defaultRating, splitId } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
 import {
   exportText,
@@ -37,22 +33,9 @@ import {
   WatchStore
 } from "../data/watch.ts"
 import { num, t } from "../i18n/index.ts"
-import { SOURCE_URL } from "../project.ts"
-import { pointerOnRow } from "../ui/DataTable.ts"
-import {
-  type CommandItem,
-  ErrorState,
-  Icon,
-  ROLES,
-  Sidebar,
-  type SidebarItem,
-  type SidebarSection,
-  Skeleton,
-  Toasts,
-  Topbar
-} from "../ui/index.ts"
+import { ErrorState, Sidebar, Skeleton, Toasts, Topbar } from "../ui/index.ts"
 import { typed } from "../ui/typed.ts"
-import { pageAt, pageComponent, PAGES } from "./pages.ts"
+import { pageAt, pageComponent } from "./pages.ts"
 import {
   AppRoute,
   compareRoute,
@@ -63,233 +46,39 @@ import {
   periodOf,
   playerRoute,
   SCOUTING,
-  type Search,
-  WATCH
+  type Search
 } from "./routes.ts"
 import { ScoutingPage } from "./scouting.ts"
+import {
+  DismissToast,
+  ExportWatch,
+  ImportWatch,
+  LoadCatalog,
+  LoadChampionNames,
+  LoadRatings,
+  Msg,
+  Parked,
+  Prefetch,
+  Preload,
+  ReadWatch,
+  SaveWatch
+} from "./shell-commands.ts"
+import {
+  CommandPalette,
+  ComparePage,
+  crumbs,
+  Legal,
+  onScouting,
+  paletteProps,
+  PlayerSheet,
+  sidebarSections,
+  WatchPage
+} from "./shell.ts"
 import "./App.css"
 import "../ui/CommandPalette.css"
 
-// The screens other than the table load on first use; hovering a row loads the sheet's ahead (`Prefetch`).
-const PlayerSheet = Component.lazy("PlayerSheet", () => import("./player.ts").then((m) => m.PlayerSheet))
-const ComparePage = Component.lazy("Compare", () => import("./compare.ts").then((m) => m.ComparePage))
-const WatchPage = Component.lazy("Watchlist", () => import("./watch.ts").then((m) => m.WatchPage))
-const CommandPalette = Component.lazy(
-  "CommandPalette",
-  () => import("../ui/CommandPalette.ts").then((m) => m.CommandPaletteComponent)
-)
-
 /** What a lazy screen shows while its code loads, when nothing should. */
 const NOTHING = View.text("")
-
-const Msg = UiSchema.TaggedEnum({
-  ChangedRoute: { route: AppRoute },
-  LoadedCatalog: { catalog: Catalog },
-  LoadedRatings: { ratings: Schema.Array(ApiRatingInfo) },
-  LoadedChampionNames: { names: typed<ChampionNames>() },
-  LoadedDirectory: { players: Schema.Array(ApiPlayer) },
-  LoadedChampions: { champions: typed<ReadonlyArray<ApiChampionRef>>() },
-  Failed: { error: ApiError },
-  Retried: {},
-  OpenedPlayer: { id: Schema.String },
-  HoveredRow: { id: Schema.String },
-  Prerender: { puuid: Schema.String, period: Schema.String },
-  PickedPeriod: { value: Schema.String },
-  Named: { puuid: Schema.String, riotId: Schema.String },
-  TouchedSheet: {},
-  OpenedPalette: { mode: Schema.String },
-  ClosedPalette: {},
-  PickedCommand: { id: Schema.String },
-  OpenedMenu: {},
-  ClosedMenu: {},
-  ToggledWatch: { puuid: Schema.String, riotId: Schema.String },
-  ObservedWatch: { players: Schema.Array(ApiPlayer) },
-  LoadedWatchlist: { list: typed<Watchlist>() },
-  FocusedWindow: {},
-  MarkedSeen: {},
-  ExportedWatch: {},
-  PickedImport: { file: Schema.instanceOf(File) },
-  ImportedWatch: { text: Schema.String },
-  FailedImport: {},
-  ClosedToast: { key: Schema.String }
-})
-
-// ---- Commands ------------------------------------------------------------------------------------
-
-class LoadCatalog extends Command.Service<LoadCatalog>()("pinkward/LoadCatalog", {
-  args: {},
-  success: Msg,
-  stream: true,
-  mode: "switch"
-}) {
-  static readonly layer = this.toLayer(
-    viaApi.stream(() => swr(catalog, (c) => Msg.LoadedCatalog({ catalog: c }), (error) => Msg.Failed({ error })))
-  )
-}
-
-class LoadRatings extends Command.Service<LoadRatings>()("pinkward/LoadRatings", { args: {}, success: Msg }) {
-  static readonly layer = this.toLayer(
-    viaApi.effect(() => Effect.map(ratingCatalog, (ratings) => Msg.LoadedRatings({ ratings })))
-  )
-}
-
-/** The champions' display names, loaded once at startup in the background; screens fall back to Riot's names. */
-class LoadChampionNames extends Command.Service<LoadChampionNames>()("pinkward/LoadChampionNames", {
-  args: {},
-  success: Msg
-}) {
-  static readonly layer = this.toLayer(
-    viaApi.effect(() => Effect.map(championNames, (names) => Msg.LoadedChampionNames({ names })))
-  )
-}
-
-/** The pause before a hovered row is loaded: the pointer passing over rows asks nothing. */
-const HOVER_DELAY = "80 millis"
-/** The rest on a row, from the pointer's arrival, after which its sheet is drawn ahead (hidden) once loaded. */
-const PRERENDER_AFTER = 250
-
-/** The browser's next idle moment (at most `timeout` ms away). */
-const idle = (timeout: number) =>
-  Effect.callback<void>((resume) => {
-    const done = () => resume(Effect.void)
-    if (typeof requestIdleCallback !== "function") {
-      const id = setTimeout(done, 0)
-      return Effect.sync(() => clearTimeout(id))
-    }
-    const id = requestIdleCallback(done, { timeout })
-    return Effect.sync(() => cancelIdleCallback(id))
-  })
-
-/**
- * Loads the sheet of the hovered row (its code and its data) ahead of the click; hovering another row cuts it. Then,
- * while the pointer still rests on the row and the browser is idle, asks for the sheet to be drawn ahead
- * (`Prerender`): drawing it is the longest part of opening it. Never while a request of the user is on its way.
- */
-class Prefetch extends Command.Service<Prefetch>()("pinkward/Prefetch", {
-  args: { puuid: Schema.String, period: Schema.String },
-  success: Schema.Union([Msg, Component.Noop]),
-  mode: "switch"
-}) {
-  static readonly layer = this.toLayer(
-    viaApi.effect(({ period, puuid }: { puuid: string; period: string }) =>
-      Effect.gen(function*() {
-        const start = performance.now()
-        yield* Effect.sleep(HOVER_DELAY)
-        void PlayerSheet.preload()
-        if (!(yield* prefetchPlayer(puuid, period))) return Component.noop
-        const wait = PRERENDER_AFTER - (performance.now() - start)
-        if (wait > 0) yield* Effect.sleep(wait)
-        yield* idle(300)
-        return pointerOnRow() && !userWaiting() ? Msg.Prerender({ puuid, period }) : Component.noop
-      })
-    )
-  )
-}
-
-const LAZY = { palette: CommandPalette, compare: ComparePage } as const
-
-/** Loads a screen's code ahead (the comparison, while its player is being picked). */
-class Preload extends Command.Service<Preload>()("pinkward/Preload", {
-  args: { screen: Schema.Literals(["palette", "compare"]) },
-  success: Component.Noop
-}) {
-  static readonly layer = this.toLayer(({ screen }) =>
-    Effect.promise(() => LAZY[screen].preload()).pipe(Effect.as(Component.noop))
-  )
-}
-
-/** A command handler that reads or writes the watchlist through the `WatchStore` of its layer. */
-const viaStore = <A, M>(f: (store: WatchStore["Service"], args: A) => Effect.Effect<M>) =>
-  WatchStore.use((s) => Effect.succeed((args: A) => f(s, args)))
-
-class SaveWatch extends Command.Service<SaveWatch>()("pinkward/SaveWatch", {
-  args: { list: typed<Watchlist>() },
-  success: Component.Noop
-}) {
-  static readonly layer = this.toLayer(
-    viaStore((s, { list }: { list: Watchlist }) => Effect.as(s.write(list), Component.noop))
-  )
-}
-
-/** The list as another tab may have left it: read again when the window comes back. */
-class ReadWatch extends Command.Service<ReadWatch>()("pinkward/ReadWatch", { args: {}, success: Msg }) {
-  static readonly layer = this.toLayer(viaStore((s) => Effect.map(s.read, (list) => Msg.LoadedWatchlist({ list }))))
-}
-
-class ExportWatch extends Command.Service<ExportWatch>()("pinkward/ExportWatch", {
-  args: { text: Schema.String, filename: Schema.String },
-  success: Component.Noop
-}) {
-  static readonly layer = this.toLayer(({ filename, text }) =>
-    Effect.sync(() => {
-      const url = URL.createObjectURL(new Blob([text], { type: "application/json" }))
-      const a = document.createElement("a")
-      a.href = url
-      a.download = filename
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-      return Component.noop
-    })
-  )
-}
-
-class ImportWatch extends Command.Service<ImportWatch>()("pinkward/ImportWatch", {
-  args: { file: Schema.instanceOf(File) },
-  success: Msg
-}) {
-  static readonly layer = this.toLayer(({ file }) =>
-    Effect.tryPromise(() => file.text()).pipe(
-      Effect.map((text) => Msg.ImportedWatch({ text })),
-      Effect.catch(() => Effect.succeed(Msg.FailedImport()))
-    )
-  )
-}
-
-/** How long a message stays at the bottom of the screen. */
-const TOAST_FOR = "5 seconds"
-
-class DismissToast extends Command.Service<DismissToast>()("pinkward/DismissToast", {
-  args: { key: Schema.String },
-  success: Msg
-}) {
-  static readonly layer = this.toLayer(({ key }) =>
-    Effect.sleep(TOAST_FOR).pipe(Effect.map(() => Msg.ClosedToast({ key })))
-  )
-}
-
-// A parked screen (see the view) must not keep or take the focus, nor be read: `inert`, and the focus left in it (the
-// row clicked) goes. Both make the browser compute styles and layout at once: done once the switch is on screen, not
-// in the frame that shows it. The screen shown takes the focus once it is settled, so a route change does not leave
-// focus on the body or the parked element.
-const Parked = Mount.make(
-  "Parked",
-  { args: { parked: Schema.Boolean } },
-  (node: HTMLElement, args, changes) => {
-    const settle = (parked: boolean) =>
-      Effect.callback<void>((resume) => {
-        let timer: ReturnType<typeof setTimeout> | undefined
-        let frame = requestAnimationFrame(() => {
-          // The change may reach the mount before the frame that draws it: one frame more, then after it.
-          frame = requestAnimationFrame(() => {
-            timer = setTimeout(() => {
-              const focused = document.activeElement
-              if (parked && focused instanceof HTMLElement && node.contains(focused)) focused.blur()
-              if (node.hasAttribute("inert") !== parked) node.toggleAttribute("inert", parked)
-              if (!parked) node.focus({ preventScroll: true })
-              resume(Effect.void)
-            })
-          })
-        })
-        return Effect.sync(() => {
-          cancelAnimationFrame(frame)
-          if (timer !== undefined) clearTimeout(timer)
-        })
-      })
-    return Effect.andThen(settle(args.parked), Stream.runForEach(changes, ({ parked }) => settle(parked))).pipe(
-      Effect.as(Component.noop)
-    )
-  }
-)
 
 // ---- The model -----------------------------------------------------------------------------------
 
@@ -334,7 +123,6 @@ const Model = Schema.Struct({
 })
 type Model = typeof Model.Type
 
-const onScouting = (route: AppRoute) => route._tag === "Scouting" || route._tag === "NotFound"
 const searchOfRoute = (route: AppRoute): Search => route._tag === "Scouting" ? route.search : {}
 
 const routeTitle = (route: AppRoute): string => {
@@ -387,79 +175,7 @@ const toast = (m: Model, text: string, tone: "ok" | "error") => {
   return { model: { ...m, toast: { key, text, tone }, toastSeq: m.toastSeq + 1 }, dismiss: DismissToast.make({ key }) }
 }
 
-/** The palette's screens: `go:<address>`. */
-const SCREEN_ITEMS = (): ReadonlyArray<CommandItem> => [
-  { id: `go:${href(SCOUTING)}`, group: t("app.screens"), label: t("app.scouting"), icon: "users" },
-  { id: `go:${href(WATCH)}`, group: t("app.screens"), label: t("app.watch"), icon: "star" },
-  ...PAGES.map((p): CommandItem => ({
-    id: `go:${href(AppRoute.Page({ params: { path: p.path } }))}`,
-    group: t("app.screens"),
-    label: p.label(),
-    icon: p.icon
-  }))
-]
-
-const itemsCache = new WeakMap<object, ReadonlyArray<CommandItem>>()
-const playerItems = (players: ReadonlyArray<ApiPlayer>) => {
-  let items = itemsCache.get(players)
-  if (items === undefined) {
-    itemsCache.set(
-      players,
-      items = players.map((p): CommandItem => ({
-        id: `player:${p.puuid}`,
-        group: t("app.players"),
-        label: p.riot_id,
-        sub: ROLES.find((r) => r.role === toRole(p.main_role))?.label ?? "",
-        icon: "user"
-      }))
-    )
-  }
-  return items
-}
-
-const championCache = new WeakMap<object, ReadonlyArray<CommandItem>>()
-/** The picker's list: "All champions" first when a champion is already chosen. */
-const championItems = (champions: ReadonlyArray<ApiChampionRef>, chosen: boolean): ReadonlyArray<CommandItem> => {
-  let items = championCache.get(champions)
-  if (items === undefined) {
-    championCache.set(
-      champions,
-      items = champions.map((c): CommandItem => ({
-        id: `champion:${c.alias}`,
-        group: t("scouting.champion"),
-        label: c.name,
-        ...(c.games === undefined ? {} : { sub: t("scouting.champion.games", { n: num(c.games) }) }),
-        icon: "user"
-      }))
-    )
-  }
-  return chosen
-    ? [{ id: "champion:", group: t("scouting.champion"), label: t("scouting.champion.all"), icon: "x" }, ...items]
-    : items
-}
-
-/** The sidebar entries of the pages of a section. */
-const pageItems = (section: "main" | "library", route: AppRoute): ReadonlyArray<SidebarItem> =>
-  PAGES.filter((p) => p.section === section).map((p) => ({
-    key: p.path,
-    label: p.label(),
-    icon: p.icon,
-    href: href(AppRoute.Page({ params: { path: p.path } })),
-    active: route._tag === "Page" && route.params.path === p.path
-  }))
-
 // ---- The component -------------------------------------------------------------------------------
-
-/** Riot's legal notice and the link to the source (the AGPL's offer): at the foot of the sidebar, which a phone opens
- * from the menu, and at the end of the pages that scroll. The scouting table and the watchlist fill the screen. */
-const Legal = <M>(h: Html.H<M>) =>
-  h.footer.class("app-legal").children(
-    h.a.class("app-source").attr("href", SOURCE_URL).attr("target", "_blank").attr("rel", "noopener").children(
-      Icon(h, "code", { size: 14 }),
-      t("app.source")
-    ),
-    h.p.children(t("legal.riot"))
-  )
 
 const AppBase = Html.component({
   name: "App",
@@ -707,40 +423,7 @@ const AppBase = Html.component({
       return known === undefined ? "…" : splitId(known).name
     }
     const scouting = onScouting(route)
-    const sections = ([
-      {
-        items: [
-          {
-            key: "scouting",
-            label: t("app.scouting"),
-            icon: "users",
-            href: href(SCOUTING),
-            active: route._tag !== "Watch" && route._tag !== "Page"
-          },
-          {
-            key: "watch",
-            label: t("app.watch"),
-            icon: "star",
-            href: href(WATCH),
-            active: route._tag === "Watch",
-            ...(watch.length === 0 ? {} : { count: watch.length })
-          },
-          ...pageItems("main", route)
-        ]
-      },
-      { label: t("app.library"), items: pageItems("library", route) }
-    ] satisfies ReadonlyArray<SidebarSection>).filter((s) => s.items.length > 0)
-    const crumbs = scouting
-      ? [{ label: t("app.scouting") }]
-      : route._tag === "Watch"
-      ? [{ label: t("app.watch") }]
-      : route._tag === "Page"
-      ? [{ label: pageAt(route.params.path)?.label() ?? "" }]
-      : route._tag === "Player"
-      ? [{ label: t("app.scouting"), href: href(SCOUTING) }, { label: nameOf(route.params.id) }]
-      : [{ label: t("app.scouting"), href: href(SCOUTING) }, {
-        label: t("compare.title", { a: nameOf(route.params.a), b: nameOf(route.params.b) })
-      }]
+    const sections = sidebarSections(route, watch.length)
     const failed = model.failure !== null
     const onTable = scouting && !failed
     // The other screen: the route's, else the last sheet left. Each screen keeps its own scroll area, both in the same
@@ -827,7 +510,7 @@ const AppBase = Html.component({
     return h.div.class("app").children(
       Sidebar(h, { brand: "Pinkward", sections, open: model.menu, onClose: Msg.ClosedMenu(), footer: [Legal(h)] }),
       h.div.class("app-main").children(
-        Topbar(h, { onMenu: Msg.OpenedMenu(), crumbs }),
+        Topbar(h, { onMenu: Msg.OpenedMenu(), crumbs: crumbs(route, nameOf) }),
         model.scoutingSeen &&
           h.main.key("scouting").class(`${hidden(onTable)} fill`).attr("tabindex", "-1")
             .onMount(Parked({ parked: !onTable })).children(
@@ -857,17 +540,7 @@ const AppBase = Html.component({
       ),
       palette !== "" && CommandPalette(h, {
         key: "palette",
-        props: {
-          open: true,
-          items: palette === "champion"
-            ? championItems(model.champions, (search.champion ?? "") !== "")
-            : [...(palette === "go" ? SCREEN_ITEMS() : []), ...playerItems(directory)],
-          placeholder: palette === "champion"
-            ? t("scouting.champion.placeholder")
-            : palette === "go"
-            ? t("palette.placeholder")
-            : t("compare.pick")
-        },
+        props: { open: true, ...paletteProps(palette, search, model.champions, directory) },
         onEmit: { Picked: ({ id }) => Msg.PickedCommand({ id }), RequestedClose: () => Msg.ClosedPalette() },
         fallback: () => NOTHING
       }),

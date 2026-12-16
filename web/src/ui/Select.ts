@@ -5,6 +5,7 @@ import { Menu } from "@effect/ui-kit"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { Button } from "./Button.ts"
+import { closed, DisclosureModel, disclosureUpdate, ignore } from "./disclosure.ts"
 import { Icon, type IconName } from "./Icon.ts"
 import "./Select.css"
 import { t } from "../i18n/index.ts"
@@ -30,8 +31,8 @@ const SelectProps = Schema.Struct({
 })
 
 const Msg = UiSchema.TaggedEnum({
-  RequestedOpenMenu: {},
-  RequestedCloseMenu: {},
+  RequestedOpen: {},
+  RequestedClose: {},
   PickedMenuItem: { value: Schema.String }
 })
 const Events = UiSchema.TaggedEnum({ Picked: { value: Schema.String } })
@@ -39,15 +40,15 @@ const Events = UiSchema.TaggedEnum({ Picked: { value: Schema.String } })
 const SelectBase = Html.component({
   name: "Select",
   props: SelectProps,
-  model: Schema.Struct({ open: Schema.Boolean }),
+  model: DisclosureModel,
   message: Msg,
   events: Events,
-  restore: () => ({ open: false })
+  restore: closed
 }).make({
-  init: () => ({ open: false }),
+  init: closed,
   update: {
-    RequestedOpenMenu: ($) => ($.props.disabled === true ? $.model : $.evolve({ open: true })),
-    RequestedCloseMenu: ($) => $.evolve({ open: false }),
+    ...disclosureUpdate,
+    RequestedOpen: ($) => ($.props.disabled === true ? $.model : $.evolve({ open: true })),
     PickedMenuItem: ($, { value }) => $.evolve({ open: false }).emit(Events.Picked({ value }))
   },
   view: (h, model) => {
@@ -68,12 +69,12 @@ const SelectBase = Html.component({
         ...(p.disabled === true ? { disabled: true } : {})
       },
       onEmit: {
-        RequestedOpen: () => Msg.RequestedOpenMenu(),
-        RequestedClose: () => Msg.RequestedCloseMenu(),
+        RequestedOpen: () => Msg.RequestedOpen(),
+        RequestedClose: () => Msg.RequestedClose(),
         Picked: ({ value }) => Msg.PickedMenuItem({ value }),
-        Highlighted: () => undefined,
-        RequestedQuery: () => undefined,
-        Settled: () => undefined
+        Highlighted: ignore,
+        RequestedQuery: ignore,
+        Settled: ignore
       },
       view: (menu) =>
         h.span.class("ui-select").children(
