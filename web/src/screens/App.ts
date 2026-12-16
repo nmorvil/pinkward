@@ -269,7 +269,10 @@ const AppBase = Html.component({
       case "Failed":
         return $.set({ ...m, failure: msg.error })
       case "Retried":
-        return $.set({ ...m, failure: null, attempt: m.attempt + 1 }).run(LoadCatalog.make({}))
+        return $.set({ ...m, failure: null, attempt: m.attempt + 1 }).run(
+          LoadCatalog.make({}),
+          ...(m.ratings === null ? [LoadRatings.make({})] : [])
+        )
       case "OpenedPlayer":
         return $.run(push(playerRoute(msg.id)))
       case "HoveredRow":

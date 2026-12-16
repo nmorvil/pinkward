@@ -70,7 +70,12 @@ export class LoadCatalog extends Command.Service<LoadCatalog>()("pinkward/LoadCa
 
 export class LoadRatings extends Command.Service<LoadRatings>()("pinkward/LoadRatings", { args: {}, success: Msg }) {
   static readonly layer = this.toLayer(
-    viaApi.effect(() => Effect.map(ratingCatalog, (ratings) => Msg.LoadedRatings({ ratings })))
+    viaApi.effect(() =>
+      ratingCatalog.pipe(
+        Effect.map((ratings) => Msg.LoadedRatings({ ratings })),
+        Effect.catch((error) => Effect.succeed(Msg.Failed({ error })))
+      )
+    )
   )
 }
 

@@ -332,9 +332,12 @@ export const players = (q: PlayersQuery) =>
 
 const ratings = all([resource("/api/ratings", Schema.Array(ApiRatingInfo))] as const, (r) => r.map(localized))
 
-/** The rating catalog in the interface language. Old servers have no ratings: that is an empty catalog, not an error. */
-export const ratingCatalog: Effect.Effect<ReadonlyArray<ApiRatingInfo>, never, Api> = ratings.fetch.pipe(
-  Effect.catch(() => Effect.succeed([]))
+/** The rating catalog in the interface language. Old servers have no ratings: a 404 is an empty catalog, not an error. */
+export const ratingCatalog: Effect.Effect<ReadonlyArray<ApiRatingInfo>, ApiError, Api> = ratings.fetch.pipe(
+  Effect.catchIf(
+    (e) => e._tag === "HttpError" && e.status === 404,
+    () => Effect.succeed([])
+  )
 )
 
 /** The champions' display names from Community Dragon, by Riot name and by id. */
@@ -344,7 +347,13 @@ export interface ChampionNames {
 }
 export const EMPTY_CHAMPION_NAMES: ChampionNames = { byAlias: new Map(), byId: new Map() }
 
-const decodeSummary = Schema.decodeUnknownEffect(Schema.Array(ChampionSummary))
+const summaryUrl = `${COMMUNITY_DRAGON}/champion-summary.json`
+const decodeSummary = (raw: unknown) =>
+  Schema.decodeUnknownEffect(Schema.Array(ChampionSummary))(raw).pipe(
+    Effect.mapError((e) => new DecodeError({ url: summaryUrl, issue: e.message }))
+  )
+const emptyNamesAfter = (e: HttpError | NetworkError | DecodeError) =>
+  Effect.logWarning(`champion names unavailable: ${e._tag}`, e).pipe(Effect.as(EMPTY_CHAMPION_NAMES))
 const loadChampionNames: Effect.Effect<ChampionNames, never, Api> = Api.use((api) => api.championSummary).pipe(
   Effect.flatMap(decodeSummary),
   Effect.map((all): ChampionNames => {
@@ -354,7 +363,11 @@ const loadChampionNames: Effect.Effect<ChampionNames, never, Api> = Api.use((api
       byId: new Map(list.map((c) => [c.id, c.name]))
     }
   }),
-  Effect.catch(() => Effect.succeed(EMPTY_CHAMPION_NAMES))
+  Effect.catchTags({
+    HttpError: emptyNamesAfter,
+    NetworkError: emptyNamesAfter,
+    DecodeError: emptyNamesAfter
+  })
 )
 /**
  * The champions' display names ("Wukong" for "MonkeyKing"), asked once a session; empty when Community Dragon does
@@ -443,7 +456,8 @@ export const prefetchPlayer = (puuid: string, period: string): Effect.Effect<boo
     background.add(stop)
     return yield* Effect.raceFirst(steps, Deferred.await(cut)).pipe(
       Effect.ensuring(Effect.sync(() => background.delete(stop))),
-      // Cut or failed: the click will ask.
+      // Cut (Aborted) or failed: the click will ask. Interrupting the fiber itself is not a typed error, and also
+      // means the click will ask.
       Effect.catch(() => Effect.succeed(false))
     )
   })
@@ -463,7 +477,13 @@ export const swr = <A, M, F = M>(
     const cached = r.peek()
     const fresh = r.fetch.pipe(
       Effect.map((v): ReadonlyArray<M | F> => (v === cached ? [] : [ok(v)])),
-      Effect.catch((e) => Effect.succeed(cached === undefined ? [failed(e)] : []))
+      Effect.catch((e) =>
+        cached === undefined
+          ? Effect.succeed<ReadonlyArray<M | F>>([failed(e)])
+          : Effect.logWarning(`${r.key}: ${e._tag} (keeping the answer shown)`, e).pipe(
+            Effect.as<ReadonlyArray<M | F>>([])
+          )
+      )
     )
     return Stream.concat(
       cached === undefined ? Stream.empty : Stream.succeed(ok(cached)),

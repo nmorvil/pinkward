@@ -827,7 +827,10 @@ const ExploreBase = Html.component({
             Stream.fromEffect(
               planePuuid(id, m.rosterPeriod, version).pipe(
                 Effect.map((puuid) => Msg.ResolvedPlayer({ index, puuid })),
-                Effect.catch(() => Effect.succeed(Msg.ResolveFailed({ index })))
+                // A point that cannot be resolved is a dead click, not a broken screen: the console keeps the reason.
+                Effect.catch((e) =>
+                  Effect.logWarning(`plane-puuid ${id}: ${e._tag}`, e).pipe(Effect.as(Msg.ResolveFailed({ index })))
+                )
               )
             ))
         ]

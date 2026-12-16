@@ -1,6 +1,16 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Fiber, Layer, Stream } from "effect"
-import { type Answer, Api, catalog, player, players, type PlayersQuery, swr, userWaiting } from "./api.ts"
+import {
+  type Answer,
+  Api,
+  catalog,
+  player,
+  players,
+  type PlayersQuery,
+  ratingCatalog,
+  swr,
+  userWaiting
+} from "./api.ts"
 import { errorText, HttpError, NetworkError } from "./errors.ts"
 import { ApiMock } from "./mock.ts"
 
@@ -111,6 +121,17 @@ describe("Api transport", () => {
       expect(e._tag).toBe("DecodeError")
       expect(errorText(e)).toBe("Unexpected answer from the server")
     }).pipe(Effect.provide(api.layer))
+  })
+
+  it.effect("treats a 404 rating catalog as empty and lets other failures through", () => {
+    const missing = fake((url) => Effect.fail(new HttpError({ url, status: 404 })))
+    const failing = fake((url) => Effect.fail(new HttpError({ url, status: 500 })))
+    return Effect.gen(function*() {
+      expect(yield* ratingCatalog.pipe(Effect.provide(missing.layer))).toEqual([])
+      const e = yield* Effect.flip(ratingCatalog.pipe(Effect.provide(failing.layer)))
+      expect(e._tag).toBe("HttpError")
+      expect(e._tag === "HttpError" && e.status).toBe(500)
+    })
   })
 
   it.effect("passes HTTP and network failures through, as tagged errors", () => {
