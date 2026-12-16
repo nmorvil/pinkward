@@ -13,7 +13,8 @@
     "fmt": "dprint fmt",
     "fmt:check": "dprint check",
     "test": "vitest run",
-    "perf": "node scripts/perf.mjs"
+    "perf": "node scripts/perf.mjs",
+    "shots": "npm run build && node scripts/shots.mjs"
   },
   "dependencies": {
     "@effect/ui": "file:vendor/effect-ui-87a704b.tgz",
