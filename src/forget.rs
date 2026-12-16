@@ -5,6 +5,7 @@ use crate::{
     collect::state_tables,
     config::Config,
     db::Db,
+    sql::{ident, lit},
     transform::{list_lots, riot_views, table_exists},
 };
 use anyhow::{Context, Result};
@@ -159,24 +160,9 @@ fn scrub_timeline(timeline: &mut Value, removed: &HashSet<i64>) {
     }
 }
 
-fn quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
-fn quote_ident(s: &str) -> String {
-    format!("\"{}\"", s.replace('"', "\"\""))
-}
-
-fn quote_path(p: &Path) -> String {
-    quote(&p.display().to_string())
-}
-
 fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
-    conn.prepare(&format!(
-        "SELECT {column} FROM {} LIMIT 0",
-        quote_ident(table)
-    ))
-    .is_ok()
+    conn.prepare(&format!("SELECT {column} FROM {} LIMIT 0", ident(table)))
+        .is_ok()
 }
 
 struct Touched {
@@ -200,7 +186,7 @@ fn rewrite_table(
             "SELECT DISTINCT t.filename
              FROM read_parquet({}, union_by_name = true, hive_partitioning = false, filename = true) t
              WHERE {condition} ORDER BY 1",
-            quote_path(&glob)
+            crate::sql::path(&glob)
         ))?
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<std::result::Result<_, _>>()?;
@@ -213,7 +199,7 @@ fn rewrite_table(
         let total: i64 = conn.query_row(
             &format!(
                 "SELECT count(*) FROM read_parquet({}, hive_partitioning = false) t",
-                quote_path(&path)
+                crate::sql::path(&path)
             ),
             [],
             |r| r.get(0),
@@ -222,7 +208,7 @@ fn rewrite_table(
             &format!(
                 "SELECT count(*) FROM read_parquet({}, union_by_name = true, hive_partitioning = false) t
                  WHERE NOT ({condition})",
-                quote_path(&path)
+                crate::sql::path(&path)
             ),
             [],
             |r| r.get(0),
@@ -240,8 +226,8 @@ fn rewrite_table(
                        WHERE NOT ({condition})
                        ORDER BY file_row_number)
                  TO {} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 122880)",
-                quote_path(&path),
-                quote_path(&tmp)
+                crate::sql::path(&path),
+                crate::sql::path(&tmp)
             ))
             .with_context(|| format!("rewriting {}", path.display()))?;
             std::fs::rename(&tmp, &path)?;
@@ -273,7 +259,7 @@ fn purge_derived(conn: &Connection, puuids: &[String]) -> Result<usize> {
         {
             continue;
         }
-        let qt = quote_ident(&table);
+        let qt = ident(&table);
         let has_player = column_exists(conn, &table, "player_id");
         let has_puuid = column_exists(conn, &table, "puuid");
         if !has_player && !has_puuid {
@@ -314,8 +300,8 @@ pub fn run(cfg: &Config, db: &Db, target: &str) -> Result<()> {
         state_table(conn)?;
         conn.execute_batch(&format!(
             "SET memory_limit = {}; SET temp_directory = {}; SET preserve_insertion_order = true;",
-            quote(&cfg.storage.memory_limit),
-            quote_path(&tmp)
+            lit(&cfg.storage.memory_limit),
+            crate::sql::path(&tmp)
         ))?;
         let lots = list_lots(&riot);
         riot_views(conn, &riot, &lots)?;

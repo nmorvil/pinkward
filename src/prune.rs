@@ -6,6 +6,7 @@ use crate::{
     config::Config,
     db::Db,
     flatten::DEFS,
+    sql::{lit, path},
     transform::{list_lots, riot_views, table_exists},
 };
 use anyhow::{bail, Context, Result};
@@ -15,14 +16,6 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
-
-fn quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
-fn quote_path(p: &Path) -> String {
-    quote(&p.display().to_string())
-}
 
 /// The tiers whose players make a game worth keeping: `[collect] leagues`.
 fn kept_tiers(cfg: &Config) -> Vec<String> {
@@ -71,11 +64,7 @@ fn guard(conn: &Connection, tiers: &[String]) -> Result<()> {
 /// `_prune(match_id)`: the games where no participant ever had a ranked solo entry of one of `tiers`, plus the games
 /// of an earlier prune that are still on disk (an interrupted run).
 fn select(conn: &Connection, tiers: &[String]) -> Result<()> {
-    let list = tiers
-        .iter()
-        .map(|t| quote(t))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let list = tiers.iter().map(|t| lit(t)).collect::<Vec<_>>().join(", ");
     conn.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE _kept AS
              SELECT DISTINCT puuid FROM riot_league WHERE queueType = {} AND upper(tier) IN ({list});
@@ -83,7 +72,7 @@ fn select(conn: &Connection, tiers: &[String]) -> Result<()> {
              SELECT p.match_id FROM riot_participants p LEFT JOIN _kept k ON k.puuid = p.puuid
              GROUP BY p.match_id HAVING count(k.puuid) = 0
              UNION SELECT match_id FROM _state_pruned;",
-        quote(QUEUE_TYPE)
+        lit(QUEUE_TYPE)
     ))?;
     Ok(())
 }
@@ -110,7 +99,7 @@ fn plan(conn: &Connection, riot: &Path, lots: &[String]) -> Result<Vec<Touch>> {
              FROM read_parquet({}, union_by_name = true, hive_partitioning = false, filename = true) t
              LEFT JOIN _prune x ON x.match_id = t.match_id
              GROUP BY t.filename HAVING count(x.match_id) > 0 ORDER BY t.filename",
-            quote_path(&glob)
+            path(&glob)
         ))?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -157,8 +146,8 @@ fn apply(conn: &Connection, touched: &[Touch]) -> Result<u64> {
                    WHERE match_id NOT IN (SELECT match_id FROM _state_pruned)
                    ORDER BY file_row_number)
              TO {} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 122880)",
-            quote_path(&t.path),
-            quote_path(&tmp)
+            path(&t.path),
+            path(&tmp)
         ))
         .with_context(|| format!("rewriting {}", t.path.display()))?;
         std::fs::rename(&tmp, &t.path)?;
@@ -245,8 +234,8 @@ pub fn run(cfg: &Config, db: &Db, dry_run: bool) -> Result<()> {
         conn.execute_batch(&format!(
             "SET memory_limit = {}; SET temp_directory = {}; SET preserve_insertion_order = true;
              CREATE TABLE IF NOT EXISTS _state_pruned(match_id VARCHAR PRIMARY KEY, pruned_at TIMESTAMP, models_done BOOLEAN);",
-            quote(&cfg.storage.memory_limit),
-            quote_path(&tmp)
+            lit(&cfg.storage.memory_limit),
+            path(&tmp)
         ))?;
         let lots = list_lots(&riot);
         riot_views(conn, &riot, &lots)?;

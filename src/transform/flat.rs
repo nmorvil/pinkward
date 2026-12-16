@@ -14,7 +14,7 @@ fn sql_literal(name: &str, v: &toml::Value) -> Result<String> {
         toml::Value::Integer(i) => i.to_string(),
         toml::Value::Float(f) => f.to_string(),
         toml::Value::Boolean(b) => b.to_string(),
-        toml::Value::String(s) => format!("'{}'", s.replace('\'', "''")),
+        toml::Value::String(s) => crate::sql::lit(s),
         _ => bail!("param {name}: only numbers, booleans and strings are supported"),
     })
 }
@@ -24,14 +24,14 @@ pub(super) fn setup(conn: &Connection, cfg: &Config) -> Result<()> {
     std::fs::create_dir_all(&tmp)?;
     crate::keys::install(conn)?;
     conn.execute_batch(&format!(
-        "SET preserve_insertion_order = false; SET checkpoint_threshold = '4GB'; SET parquet_metadata_cache = true; SET memory_limit = '{0}'; SET VARIABLE pw_memory_limit = '{0}'; SET temp_directory = '{1}';
+        "SET preserve_insertion_order = false; SET checkpoint_threshold = '4GB'; SET parquet_metadata_cache = true; SET memory_limit = '{0}'; SET VARIABLE pw_memory_limit = '{0}'; SET temp_directory = {1};
          CREATE TABLE IF NOT EXISTS _state_models(model VARCHAR PRIMARY KEY, fingerprint VARCHAR);
          CREATE TABLE IF NOT EXISTS _state_lots(model VARCHAR, lot VARCHAR, PRIMARY KEY (model, lot));
          CREATE TABLE IF NOT EXISTS _state_fit(model VARCHAR PRIMARY KEY, input_rows BIGINT);
          ALTER TABLE _state_fit ADD COLUMN IF NOT EXISTS source_rows BIGINT;
          CREATE TABLE IF NOT EXISTS _state_gen(model VARCHAR PRIMARY KEY, gen BIGINT, ver BIGINT);",
         cfg.storage.memory_limit.replace('\'', ""),
-        tmp.display().to_string().replace('\'', "''"),
+        crate::sql::path(&tmp),
     ))?;
     // Before the flat Parquet lots, `riot_*` were tables of this database: they are views now.
     for d in DEFS {
@@ -134,7 +134,7 @@ pub(super) fn flat_rows(
                 .any(|&t| k.starts_with(&format!("{}/", DEFS[t].name)))
                 && !seen.contains(k.as_str())
         })
-        .map(|k| format!("'{}'", k.replace('\'', "''")))
+        .map(|k| crate::sql::lit(k))
         .collect();
     for chunk in gone.chunks(1000) {
         conn.execute_batch(&format!(
@@ -143,10 +143,7 @@ pub(super) fn flat_rows(
         ))?;
     }
     if !fresh.is_empty() {
-        let lots: Vec<String> = fresh
-            .iter()
-            .map(|(l, ..)| format!("'{}'", l.replace('\'', "''")))
-            .collect();
+        let lots: Vec<String> = fresh.iter().map(|(l, ..)| crate::sql::lit(l)).collect();
         for chunk in lots.chunks(1000) {
             conn.execute_batch(&format!(
                 "DELETE FROM _state_lot_rows WHERE lot IN ({})",
@@ -180,12 +177,7 @@ pub(super) fn riot_view(conn: &Connection, riot: &Path, d: &Def, files: &[&Strin
     } else {
         let files = files
             .iter()
-            .map(|l| {
-                format!(
-                    "'{}'",
-                    riot.join(l).display().to_string().replace('\'', "''")
-                )
-            })
+            .map(|l| crate::sql::path(&riot.join(l)))
             .collect::<Vec<_>>()
             .join(", ");
         let read = format!(
@@ -246,13 +238,6 @@ pub(super) fn has_column(d: &Def, col: &str) -> bool {
         c.rsplit_once(' ')
             .is_some_and(|(n, _)| n.trim_matches('"').eq_ignore_ascii_case(col))
     })
-}
-
-pub(super) fn hash_of<T: std::hash::Hash>(v: T) -> u64 {
-    use std::hash::Hasher;
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    v.hash(&mut h);
-    h.finish()
 }
 
 /// A model table of the main database (a temporary view of the same name does not count).

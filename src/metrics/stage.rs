@@ -13,12 +13,16 @@ use super::model::{Grain, Metric};
 #[cfg(test)]
 use super::reports::player_list;
 use super::runs::{Runs, PLAYER_CHUNK_ROWS};
-use super::sql::{count, lit, periods, score_sql, wrap};
+use super::sql::{count, periods, score_sql, wrap};
 use super::state::{
-    exists, has_column, hash_of, metric_sig, model_versions, state_read, state_table, state_write,
+    exists, has_column, metric_sig, model_versions, state_read, state_table, state_write,
     state_write_all,
 };
-use crate::db::Db;
+use crate::{
+    db::Db,
+    hash::hex,
+    sql::{ident, lit},
+};
 
 /// What a metric reads, worked out by the transform engine from its SQL (see `Stage`).
 #[derive(Debug, Clone, Default)]
@@ -174,7 +178,7 @@ pub fn build_stage(
             |r| r.get(0),
         )?;
         // What the catalog says about the metrics: the texts are not part of a metric's own signature.
-        let catalog_sig = hash_of(
+        let catalog_sig = hex(
             metrics
                 .iter()
                 .map(|m| (&m.name, &m.label, &m.short, &m.description, &m.i18n, m.direction.as_str(), &m.unit, &m.category, m.grain.as_str(), m.featured))
@@ -186,8 +190,8 @@ pub fn build_stage(
             .filter(|m| m.grain == Grain::Match && (m.featured || rated.contains(&m.name)))
             .map(|m| m.name.clone())
             .collect();
-        let pcm_sig = hash_of(&champion_list);
-        let stage_sig = hash_of((&sigs, &catalog_sig, ver("stg_participants"), ver("players"), &vars, &today, &pcm_sig));
+        let pcm_sig = hex(&champion_list);
+        let stage_sig = hex((&sigs, &catalog_sig, ver("stg_participants"), ver("players"), &vars, &today, &pcm_sig));
         // The games new to the stage, read once: `_metric_done` is extended by each pass, not rebuilt from every game.
         let new_matches: i64 = if have_state && !metrics.is_empty() {
             conn.execute_batch(
@@ -414,16 +418,16 @@ pub fn build_stage(
                     .iter()
                     .flat_map(|&i| deps(i).incremental.iter().filter(|(_, k)| k == "player_id").map(|(t, _)| t.as_str()))
                     .collect();
-                let list = tables.iter().map(|t| format!("'{}'", lit(t))).collect::<Vec<_>>().join(", ");
+                let list = tables.iter().map(|t| lit(t)).collect::<Vec<_>>().join(", ");
                 conn.execute_batch(&format!(
                     "CREATE OR REPLACE TEMP TABLE _metric_moved AS SELECT DISTINCT player_id FROM _state_moved_player_id WHERE model IN ({list})"
                 ))?;
-                let db = st.db_name.replace('"', "\"\"");
+                let db = ident(&st.db_name);
                 let t = Instant::now();
                 let mut r = Ok(());
                 for name in &tables {
                     r = conn.execute_batch(&format!(
-                        "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * FROM \"{db}\".main.{name} WHERE player_id IN (SELECT player_id FROM _metric_moved)"
+                        "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * FROM {db}.main.{name} WHERE player_id IN (SELECT player_id FROM _metric_moved)"
                     ));
                     if r.is_err() {
                         break;
@@ -450,7 +454,7 @@ pub fn build_stage(
                     ms: t.elapsed().as_secs_f64() * 1000.0,
                     rows: Some(res? as i64),
                 });
-                let names = players.iter().map(|&i| format!("'{}'", lit(&metrics[i].name))).collect::<Vec<_>>().join(", ");
+                let names = players.iter().map(|&i| lit(&metrics[i].name)).collect::<Vec<_>>().join(", ");
                 conn.execute_batch(&format!(
                     "DELETE FROM metric_profile WHERE metric IN ({names}) AND player_id IN (SELECT player_id FROM _metric_moved)"
                 ))?;
@@ -479,7 +483,7 @@ pub fn build_stage(
                 runs.push(compute(i)?);
             }
             if let (Some(st), false) = (stage, in_chunks.is_empty()) {
-                let db = st.db_name.replace('"', "\"\"");
+                let db = ident(&st.db_name);
                 let tables: BTreeSet<&str> =
                     in_chunks.iter().flat_map(|&i| deps(i).incremental.iter().map(|(t, _)| t.as_str())).collect();
                 let mut ms = vec![0.0; metrics.len()];
@@ -489,14 +493,14 @@ pub fn build_stage(
                     let range = format!("_arrival BETWEEN {lo} AND {hi}");
                     let mut r = conn
                         .execute_batch(&format!(
-                            "CREATE OR REPLACE TEMP TABLE _metric_chunk AS SELECT DISTINCT match_key FROM \"{db}\".main.stg_participants WHERE {range}"
+                            "CREATE OR REPLACE TEMP TABLE _metric_chunk AS SELECT DISTINCT match_key FROM {db}.main.stg_participants WHERE {range}"
                         ))
                         .map_err(anyhow::Error::from);
                     for &name in &tables {
                         if r.is_ok() {
                             r = conn
                                 .execute_batch(&format!(
-                                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * EXCLUDE (_arrival) FROM \"{db}\".main.{name} WHERE {range}"
+                                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * EXCLUDE (_arrival) FROM {db}.main.{name} WHERE {range}"
                                 ))
                                 .map_err(anyhow::Error::from);
                             masks.names.push(name.to_string());
@@ -534,14 +538,14 @@ pub fn build_stage(
             crate::transform::mark("metrics: full computed");
             let full: Vec<String> = (0..metrics.len())
                 .filter(|&i| matches!(how[i], How::Full))
-                .map(|i| format!("'{}'", lit(&metrics[i].name)))
+                .map(|i| lit(&metrics[i].name))
                 .collect();
             let full_match: Vec<String> = (0..metrics.len())
                 .filter(|&i| matches!(how[i], How::Full) && metrics[i].grain == Grain::Match)
-                .map(|i| format!("'{}'", lit(&metrics[i].name)))
+                .map(|i| lit(&metrics[i].name))
                 .collect();
             // Metrics that are gone from the catalog leave nothing behind.
-            let catalog_sig = hash_of(metrics.iter().map(|m| &m.name).collect::<Vec<_>>());
+            let catalog_sig = hex(metrics.iter().map(|m| &m.name).collect::<Vec<_>>());
             if !all_new && state.get("catalog") != Some(&catalog_sig) {
                 conn.execute_batch(
                     "DELETE FROM metric_values WHERE metric NOT IN (SELECT metric FROM metric_catalog);
@@ -581,7 +585,7 @@ pub fn build_stage(
             // players of the new games, and those with a game that left a period since the last pass, are
             // computed again. Everything ranked (references, percentiles) is computed again from the averages.
             // (The formula of the score is part of it: rows computed by another formula are not mixed with the new ones.)
-            let agg_sig = hash_of((&vars, &catalog_sig, metrics.iter().map(|m| m.direction.as_str()).collect::<Vec<_>>(), score_sql("d", "a")));
+            let agg_sig = hex((&vars, &catalog_sig, metrics.iter().map(|m| m.direction.as_str()).collect::<Vec<_>>(), score_sql("d", "a")));
             conn.execute_batch(&format!("SET VARIABLE pw_now = {now_us}"))?;
             let since_us: Option<i64> = state.get("agg_now").and_then(|v| v.parse().ok());
             let scope = match since_us {

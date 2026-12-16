@@ -66,10 +66,12 @@ fn adopt_flat_matches(cfg: &Config, db: &Db) -> Result<()> {
     if !any_lot {
         return Ok(());
     }
-    let glob = format!("{}/*/*.parquet", dir.display()).replace('\'', "''");
+    let glob = crate::sql::lit(&format!("{}/*/*.parquet", dir.display()));
     db.with(|c| {
         let flat: i64 = c.query_row(
-            &format!("SELECT coalesce(sum(num_rows), 0)::BIGINT FROM parquet_file_metadata('{glob}')"),
+            &format!(
+                "SELECT coalesce(sum(num_rows), 0)::BIGINT FROM parquet_file_metadata({glob})"
+            ),
             [],
             |r| r.get(0),
         )?;
@@ -81,12 +83,14 @@ fn adopt_flat_matches(cfg: &Config, db: &Db) -> Result<()> {
             &format!(
                 "INSERT OR IGNORE INTO _state_matches
                  SELECT match_id, max(now()::TIMESTAMP), min(parse_filename(filename))
-                 FROM read_parquet('{glob}', union_by_name = true, filename = true) GROUP BY match_id"
+                 FROM read_parquet({glob}, union_by_name = true, filename = true) GROUP BY match_id"
             ),
             [],
         )?;
         if adopted > 0 {
-            tracing::info!("{adopted} games of the flat tables were not in the state: recorded as collected");
+            tracing::info!(
+                "{adopted} games of the flat tables were not in the state: recorded as collected"
+            );
         }
         Ok(())
     })
@@ -432,21 +436,16 @@ fn crawl_candidates(cfg: &Config, db: &Db, n: usize, exclude: &[String]) -> Resu
         .leagues
         .iter()
         .filter(|t| !riot::is_apex(t))
-        .map(|t| format!("'{}'", t.to_ascii_uppercase().replace('\'', "''")))
+        .map(|t| crate::sql::lit(&t.to_ascii_uppercase()))
         .collect();
     if n == 0 || tiers.is_empty() {
         return Ok(vec![]);
     }
     let dir = cfg.riot_dir().join("riot_participants");
     let met = if dir.exists() {
-        let glob = dir
-            .join("**")
-            .join("*.parquet")
-            .display()
-            .to_string()
-            .replace('\'', "''");
+        let glob = crate::sql::path(&dir.join("**").join("*.parquet"));
         format!(
-            "SELECT puuid, count(*) AS met FROM read_parquet('{glob}', union_by_name = true, hive_partitioning = false)
+            "SELECT puuid, count(*) AS met FROM read_parquet({glob}, union_by_name = true, hive_partitioning = false)
              WHERE puuid IN (SELECT puuid FROM l) GROUP BY puuid"
         )
     } else {

@@ -1,15 +1,11 @@
 //! SQL fragments and small query helpers shared by the metrics stages: periods, score, percentile,
-//! wrapping of a metric SELECT and literal escaping.
+//! wrapping of a metric SELECT.
 
 use anyhow::{bail, Context, Result};
 use duckdb::Connection;
 
 use super::model::Metric;
-use crate::transform::strip_sql;
-
-pub(super) fn lit(s: &str) -> String {
-    s.replace('\'', "''")
-}
+use crate::{sql::lit, transform::strip_sql};
 
 pub(super) fn count(conn: &Connection, table: &str) -> Result<i64> {
     Ok(conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?)
@@ -20,7 +16,7 @@ pub(super) fn wrap(m: &Metric, cols: &str) -> String {
     let sql = strip_sql(&m.sql, false);
     let sql = sql.trim().trim_end_matches(';');
     format!(
-        "SELECT '{}' AS metric, {cols} FROM (\n{sql}\n) WHERE value IS NOT NULL",
+        "SELECT {} AS metric, {cols} FROM (\n{sql}\n) WHERE value IS NOT NULL",
         lit(&m.name)
     )
 }

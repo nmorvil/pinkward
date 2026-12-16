@@ -1,12 +1,18 @@
 //! Running one model: skip, rebuild, append, masks and arrival chunks.
 
 use super::{
-    flat::{content_hash, flat_rows, has_column, hash_of, table_exists, table_lots},
+    flat::{content_hash, flat_rows, has_column, table_exists, table_lots},
     mark,
     plan::{Outcome, Plan},
     state::{keys_first_seen, mode_for, RiotMode, State},
 };
-use crate::{config::Config, flatten::DEFS, keys};
+use crate::{
+    config::Config,
+    flatten::DEFS,
+    hash::hash_of,
+    keys,
+    sql::{ident, lit},
+};
 use anyhow::{bail, Result};
 use duckdb::Connection;
 use std::{
@@ -244,7 +250,7 @@ pub(super) fn step(
                 .collect();
             let ks = st.keys_of(conn, riot, key, DEFS[tables[0]].name, &files)?;
             mark(&format!("{}: keys {key}", m.name));
-            let db = st.db_name.replace('"', "\"\"");
+            let db = ident(&st.db_name);
             for &u in p.feeds[i].iter().filter(|&&u| p.key[u].is_some()) {
                 let name = &p.models[u].name;
                 if !st.has_column(conn, name, key)? {
@@ -256,7 +262,7 @@ pub(super) fn step(
                     ""
                 };
                 conn.execute_batch(&format!(
-                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT *{exclude} FROM \"{db}\".main.{name} WHERE \"{key}\" {}",
+                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT *{exclude} FROM {db}.main.{name} WHERE \"{key}\" {}",
                     ks.filter
                 ))?;
                 st.masks.push((name.clone(), p.arrival(u, st.arrival)));
@@ -298,7 +304,7 @@ pub(super) fn step(
             }
             for &u in &upstream {
                 let (name, k) = (&p.models[u].name, p.key[u].as_deref().unwrap_or_default());
-                let db = st.db_name.replace('"', "\"\"");
+                let db = ident(&st.db_name);
                 if chunked && chunks.len() == 1 {
                     // A full rebuild reads every row upstream. Filtering them on the list of every arrival number
                     // kept them all but made the plans slower and hungrier (`fight_player_phase` ran out of memory
@@ -310,7 +316,7 @@ pub(super) fn step(
                         .iter()
                         .fold((i64::MAX, i64::MIN), |(lo, hi), &a| (lo.min(a), hi.max(a)));
                     conn.execute_batch(&format!(
-                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * EXCLUDE (_arrival) FROM \"{db}\".main.{name} WHERE _arrival BETWEEN {lo} AND {hi}"
+                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * EXCLUDE (_arrival) FROM {db}.main.{name} WHERE _arrival BETWEEN {lo} AND {hi}"
                 ))?;
                 } else if st.arrival {
                     // The rows of the new keys are the rows that arrived with the new lots: a range of the table.
@@ -320,11 +326,11 @@ pub(super) fn step(
                         .collect::<Vec<_>>()
                         .join(", ");
                     conn.execute_batch(&format!(
-                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * EXCLUDE (_arrival) FROM \"{db}\".main.{name} WHERE _arrival IN ({list})"
+                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * EXCLUDE (_arrival) FROM {db}.main.{name} WHERE _arrival IN ({list})"
                 ))?;
                 } else {
                     conn.execute_batch(&format!(
-                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * FROM \"{db}\".main.{name} WHERE \"{k}\" {filter}",
+                    "CREATE OR REPLACE TEMP VIEW {name} AS SELECT * FROM {db}.main.{name} WHERE \"{k}\" {filter}",
                     filter = key_in[k]
                 ))?;
                 }
@@ -348,7 +354,7 @@ pub(super) fn step(
         t_prep += t0.elapsed();
         let t1 = Instant::now();
         let res = crate::db::transaction(conn, || -> Result<()> {
-            let db = st.db_name.replace('"', "\"\"");
+            let db = ident(&st.db_name);
             // With an arrival number, the zone maps of `_arrival` skip everything but the new rows.
             let with_arrival = |sql: &str| {
                 if partition {
@@ -389,7 +395,7 @@ pub(super) fn step(
                 // Nothing to delete: the chunk is appended straight from its query.
                 let t = Instant::now();
                 conn.execute_batch(&format!(
-                    "INSERT INTO \"{db}\".main.{name} BY NAME\n{}",
+                    "INSERT INTO {db}.main.{name} BY NAME\n{}",
                     with_arrival(sql),
                     name = m.name
                 ))?;
@@ -404,7 +410,7 @@ pub(super) fn step(
                 let t = Instant::now();
                 if !chunked && !first_seen {
                     conn.execute_batch(&format!(
-                        "DELETE FROM \"{db}\".main.{name} WHERE {key} {filter}",
+                        "DELETE FROM {db}.main.{name} WHERE {key} {filter}",
                         name = m.name,
                         filter = key_in
                             .get(key.as_str())
@@ -415,7 +421,7 @@ pub(super) fn step(
                 steps.push(("delete", t.elapsed()));
                 let t = Instant::now();
                 conn.execute_batch(&format!(
-                    "INSERT INTO \"{db}\".main.{name} BY NAME SELECT * FROM _new; DROP TABLE _new;",
+                    "INSERT INTO {db}.main.{name} BY NAME SELECT * FROM _new; DROP TABLE _new;",
                     name = m.name
                 ))?;
                 steps.push(("insert", t.elapsed()));
@@ -486,11 +492,11 @@ fn group_sample(
     if tables.is_empty() {
         return Ok(None);
     }
-    let db = st.db_name.replace('"', "\"\"");
+    let db = ident(&st.db_name);
     // The keys are counted in the smallest of the tables.
     let names = tables
         .iter()
-        .map(|(n, _)| format!("'{n}'"))
+        .map(|(n, _)| lit(n))
         .collect::<Vec<_>>()
         .join(", ");
     let smallest: String = conn.query_row(
@@ -502,7 +508,7 @@ fn group_sample(
         |r| r.get(0),
     )?;
     let groups: i64 = conn.query_row(
-        &format!("SELECT count(DISTINCT \"{key}\") FROM \"{db}\".main.{smallest}"),
+        &format!("SELECT count(DISTINCT \"{key}\") FROM {db}.main.{smallest}"),
         [],
         |r| r.get(0),
     )?;
