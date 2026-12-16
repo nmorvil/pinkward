@@ -32,7 +32,7 @@ const fake = (answer: (url: string, etag: string | null) => Effect.Effect<Answer
 
 const detail = (puuid: string, over: Record<string, unknown> = {}) => ({
   puuid,
-  riot_id: "Tea#2299",
+  riot_id: "Clever Cricket#MOCK",
   main_role: "MIDDLE",
   tier: "CHALLENGER",
   rank: "I",

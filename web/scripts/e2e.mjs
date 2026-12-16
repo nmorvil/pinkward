@@ -114,8 +114,8 @@ const waitWatchRow = (page) =>
 const pickCompare = async (page) => {
   await active(page).getByRole("button", { name: "Compare", exact: true }).click()
   await page.waitForSelector(".ui-cmd", { timeout: 10000 })
-  await page.locator(".ui-cmd input").fill("meow")
-  await page.locator(".ui-cmd-row").filter({ hasText: "meow#hzl" }).click()
+  await page.locator(".ui-cmd input").fill("Zany")
+  await page.locator(".ui-cmd-row").filter({ hasText: "Zany Whisker#MOCK" }).click()
   await until(page, async () => hashOf(page).startsWith("#/compare/"), "comparison route")
   await page.waitForSelector(".app-main > .app-body:not(.parked) .app-page.compare .app-head.compact", {
     timeout: 20000
