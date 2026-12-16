@@ -1,7 +1,8 @@
 //! Tests spanning the catalog, the players page and the player sheet.
 use super::http::BadRequest;
 use super::{
-    metric_catalog, player_detail_with, players_page, rating_catalog, DetailQuery, PlayersQuery,
+    metric_catalog, plane_metric, plane_names, plane_puuid, plane_roster, player_detail_with,
+    players_page, rating_catalog, DetailQuery, PlayersQuery,
 };
 use crate::db::{Db, Readers};
 use crate::metrics::fixture;
@@ -247,4 +248,287 @@ fn readers_are_not_held_up_by_the_writer() {
         .with(|c| Ok(c.query_row("SELECT count(*) FROM late", [], |r| r.get(0))?))
         .unwrap();
     assert_eq!(n, 1);
+}
+
+fn u32_at(buf: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap())
+}
+
+fn u16_at(buf: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes(buf[offset..offset + 2].try_into().unwrap())
+}
+
+struct Roster {
+    n: usize,
+    period_days: u32,
+    ids: Vec<u32>,
+    lp: Vec<u16>,
+    games: Vec<u16>,
+    roles: Vec<u8>,
+    tiers: Vec<u8>,
+    flags: Vec<u8>,
+}
+
+fn decode_roster(buf: &[u8]) -> Roster {
+    assert_eq!(&buf[..4], b"PWP1");
+    let n = u32_at(buf, 4) as usize;
+    let period_days = u32_at(buf, 8);
+    assert_eq!(u32_at(buf, 12), 0, "reserved");
+    assert_eq!(buf.len(), 16 + n * 11, "column lengths");
+    let mut off = 16;
+    let ids: Vec<u32> = (0..n).map(|i| u32_at(buf, off + i * 4)).collect();
+    off += n * 4;
+    let lp: Vec<u16> = (0..n).map(|i| u16_at(buf, off + i * 2)).collect();
+    off += n * 2;
+    let games: Vec<u16> = (0..n).map(|i| u16_at(buf, off + i * 2)).collect();
+    off += n * 2;
+    let roles = buf[off..off + n].to_vec();
+    off += n;
+    let tiers = buf[off..off + n].to_vec();
+    off += n;
+    let flags = buf[off..off + n].to_vec();
+    Roster {
+        n,
+        period_days,
+        ids,
+        lp,
+        games,
+        roles,
+        tiers,
+        flags,
+    }
+}
+
+fn decode_metric(buf: &[u8]) -> (usize, u32, Vec<u16>) {
+    assert_eq!(&buf[..4], b"PWM1");
+    let n = u32_at(buf, 4) as usize;
+    let period_days = u32_at(buf, 8);
+    assert_eq!(u32_at(buf, 12), 0, "reserved");
+    assert_eq!(buf.len(), 16 + n * 2);
+    let values = (0..n).map(|i| u16_at(buf, 16 + i * 2)).collect();
+    (n, period_days, values)
+}
+
+#[test]
+fn plane_roster_metric_names_and_puuid() {
+    let db = fixture::db();
+    let roster = db.write(|c| plane_roster(c, None)).unwrap();
+    let r = decode_roster(&roster);
+    assert_eq!(r.n, 3);
+    assert_eq!(r.period_days, 30);
+    assert_eq!(r.ids, (1..=r.n as u32).collect::<Vec<_>>(), "rows numbered");
+    assert_eq!(r.roles, vec![1, 1, 1], "all JUNGLE");
+    let order: Vec<String> = db
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT puuid FROM player_list WHERE period_days = 30 ORDER BY player_id",
+            )?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+    let idx = |puuid: &str| order.iter().position(|p| p == puuid).unwrap();
+    let a = idx("a");
+    let b = idx("b");
+    let c = idx("c");
+    assert_eq!(
+        (r.roles[a], r.tiers[a], r.lp[a], r.games[a], r.flags[a]),
+        (1, 7, 500, 3, 1)
+    );
+    assert_eq!((r.tiers[b], r.lp[b], r.flags[b]), (9, 800, 0));
+    assert_eq!((r.tiers[c], r.lp[c], r.games[c]), (7, 100, 2));
+
+    // the metric column follows the roster order and matches player_list.tenths
+    let m = db.write(|c| plane_metric(c, None, "m")).unwrap().unwrap();
+    let (n, days, values) = decode_metric(&m);
+    assert_eq!((n, days), (r.n, r.period_days));
+    let expected: Vec<Option<i32>> = db
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT tenths[list_position(
+                     (SELECT list(metric ORDER BY metric) FROM metric_catalog), 'm')]::INTEGER
+                 FROM player_list WHERE period_days = 30 ORDER BY player_id",
+            )?;
+            let rows = stmt
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+    for (i, tenths) in expected.iter().enumerate() {
+        let want = tenths.map_or(65535, |t| t as u16);
+        assert_eq!(values[i], want);
+    }
+    assert_eq!(values[a], 500);
+
+    // a missing percentile is 65535 (c has no player-grain metric p)
+    let p = db.write(|c| plane_metric(c, None, "p")).unwrap().unwrap();
+    let (_, _, values) = decode_metric(&p);
+    assert_eq!(values[c], 65535);
+    assert_ne!(values[a], 65535);
+    assert!(db
+        .read(|c| plane_metric(c, None, "nope"))
+        .unwrap()
+        .is_none());
+
+    // names: offsets split the UTF-8 blob into the roster's riot ids
+    let names = db.write(|c| plane_names(c, None)).unwrap();
+    assert_eq!(&names[..4], b"PWN1");
+    let n = u32_at(&names, 4) as usize;
+    assert_eq!(n, r.n);
+    assert_eq!(u32_at(&names, 8), 30);
+    let bytes = u32_at(&names, 12) as usize;
+    assert_eq!(names.len(), 16 + (n + 1) * 4 + bytes);
+    let offsets: Vec<u32> = (0..=n).map(|i| u32_at(&names, 16 + i * 4)).collect();
+    assert_eq!(offsets[0], 0);
+    assert_eq!(offsets[n] as usize, bytes);
+    assert!(offsets.windows(2).all(|w| w[0] <= w[1]));
+    let blob = &names[16 + (n + 1) * 4..];
+    let decoded: Vec<&str> = (0..n)
+        .map(|i| std::str::from_utf8(&blob[offsets[i] as usize..offsets[i + 1] as usize]).unwrap())
+        .collect();
+    let riot_ids: Vec<String> = db
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT riot_id FROM player_list WHERE period_days = 30 ORDER BY player_id",
+            )?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+    assert_eq!(
+        decoded,
+        riot_ids.iter().map(String::as_str).collect::<Vec<_>>()
+    );
+    assert_eq!(decoded[a], "A#1");
+
+    // the puuid of a roster row (1-based)
+    let row = |i: usize| (i + 1).to_string();
+    assert_eq!(
+        db.write(|c| plane_puuid(c, None, &row(a))).unwrap(),
+        Some("a".to_string())
+    );
+    assert_eq!(
+        db.write(|c| plane_puuid(c, None, &row(b))).unwrap(),
+        Some("b".to_string())
+    );
+    assert_eq!(db.write(|c| plane_puuid(c, None, "0")).unwrap(), None);
+    assert_eq!(db.write(|c| plane_puuid(c, None, "999999")).unwrap(), None);
+}
+
+#[tokio::test]
+async fn plane_routes_cache_content_type_headers_and_gzip() {
+    let db = fixture::db();
+    let a_row: i64 = db
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT n FROM (SELECT puuid, row_number() OVER (ORDER BY player_id) AS n
+                     FROM player_list WHERE period_days = 30) WHERE puuid = 'a'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    let app = super::router(Readers::new(&db, 2).unwrap());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = reqwest::Client::new();
+    let url = format!("{base}/api/plane");
+
+    let first = http.get(&url).send().await.unwrap();
+    assert_eq!(first.status(), 200);
+    assert_eq!(
+        first.headers()["content-type"].to_str().unwrap(),
+        "application/octet-stream"
+    );
+    let etag = first.headers()["etag"].to_str().unwrap().to_string();
+    let version = first.headers()["x-pinkward-data"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        etag.ends_with(&format!("-{version}\"")),
+        "{etag} / {version}"
+    );
+    let body = first.bytes().await.unwrap();
+    assert_eq!(&body[..4], b"PWP1");
+
+    // the cache hit returns the same bytes and keeps the binary content type
+    let again = http.get(&url).send().await.unwrap();
+    let timing = again
+        .headers()
+        .get_all("server-timing")
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert!(timing.contains("cache;dur=0"), "{timing}");
+    assert_eq!(
+        again.headers()["content-type"].to_str().unwrap(),
+        "application/octet-stream"
+    );
+    assert_eq!(again.headers()["etag"].to_str().unwrap(), etag);
+    assert_eq!(again.bytes().await.unwrap(), body);
+
+    let revalidated = http
+        .get(&url)
+        .header("if-none-match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revalidated.status(), 304);
+    assert_eq!(
+        revalidated.headers()["x-pinkward-data"].to_str().unwrap(),
+        version
+    );
+
+    // compression wraps the API routes
+    let gzip = http
+        .get(&url)
+        .header("accept-encoding", "gzip")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(gzip.status(), 200);
+    assert_eq!(gzip.headers()["content-encoding"].to_str().unwrap(), "gzip");
+    assert_eq!(
+        gzip.headers()["content-type"].to_str().unwrap(),
+        "application/octet-stream"
+    );
+    let compressed = gzip.bytes().await.unwrap();
+    assert_eq!(&compressed[..2], &[0x1f, 0x8b]);
+
+    // unknown metric: 404 JSON error, still tagged with the data version
+    let bad = http
+        .get(format!("{base}/api/plane/metric?metric=nope"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 404);
+    assert!(bad.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("application/json"));
+    assert_eq!(bad.headers()["x-pinkward-data"].to_str().unwrap(), version);
+    let bad_body: Value = serde_json::from_str(&bad.text().await.unwrap()).unwrap();
+    assert_eq!(bad_body["error"], "unknown metric");
+
+    // puuid lookup over HTTP
+    let puuid = http
+        .get(format!("{base}/api/plane/puuid/{a_row}?period=30"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(puuid.status(), 200);
+    assert_eq!(
+        puuid.headers()["x-pinkward-data"].to_str().unwrap(),
+        version
+    );
+    let puuid_body: Value = serde_json::from_str(&puuid.text().await.unwrap()).unwrap();
+    assert_eq!(puuid_body["puuid"], "a");
 }

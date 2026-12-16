@@ -6,10 +6,12 @@
 //! - `players`: the players page, its filters and the champions played list.
 //! - `player`: a player's sheet and its parallel queries.
 //! - `profile`: champion metric sheets, duos, rank history and the legacy player list.
+//! - `plane`: the binary, columnar player plane routes.
 //! - `tests`: tests spanning several modules.
 
 mod catalog;
 mod http;
+mod plane;
 mod player;
 mod players;
 mod profile;
@@ -18,6 +20,7 @@ mod tests;
 
 use crate::metrics::since;
 pub use catalog::{category_catalog, metric_catalog, rating_catalog};
+pub use plane::{plane_metric, plane_names, plane_puuid, plane_roster, PlaneMetricQuery};
 #[cfg(test)]
 pub use player::player_detail;
 pub use player::{player_detail_with, DetailQuery};
@@ -34,7 +37,7 @@ use anyhow::Result;
 use axum::{
     body::Bytes,
     extract::{Path, Query, Request, State},
-    http::StatusCode,
+    http::{header::HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{any, get},
@@ -46,7 +49,10 @@ use std::{
     path::Path as FsPath,
     sync::{Arc, Mutex},
 };
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::{
+    compression::CompressionLayer,
+    services::{ServeDir, ServeFile},
+};
 
 use catalog::{period, Catalog};
 use http::{basic_auth, blocking, server_timing, AppError, Timed};
@@ -99,7 +105,8 @@ pub struct Api {
 
 #[derive(Default)]
 struct Answers {
-    by_url: HashMap<String, (u64, Bytes)>,
+    /// Body and content type of each cached answer, tagged with the data version it was computed at.
+    by_url: HashMap<String, (u64, Bytes, HeaderValue)>,
     bytes: usize,
 }
 
@@ -131,10 +138,15 @@ pub fn router(readers: Arc<Readers>) -> Router {
         .route("/api/metrics", get(metrics))
         .route("/api/categories", get(categories))
         .route("/api/ratings", get(ratings))
+        .route("/api/plane", get(plane_roster_route))
+        .route("/api/plane/metric", get(plane_metric_route))
+        .route("/api/plane/names", get(plane_names_route))
+        .route("/api/plane/puuid/{row}", get(plane_puuid_route))
         .layer(middleware::from_fn_with_state(db.clone(), server_timing))
         .with_state(db);
     let app = with_dist(app, FsPath::new(WEB_DIST));
-    protect(app)
+    // Outermost: the cache keeps the bodies uncompressed, and each client gets the encoding it accepts.
+    protect(app.layer(CompressionLayer::new()))
 }
 
 /// Serves the built front end and its SPA fallback when `dist` exists.
@@ -317,6 +329,69 @@ async fn player_rank_history(
     })
     .await?
     .json())
+}
+
+fn octet(bytes: Vec<u8>) -> Response {
+    let mut res = bytes.into_response();
+    res.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    res
+}
+
+async fn plane_roster_route(
+    State(db): State<Shared>,
+    Query(q): Query<PeriodQuery>,
+) -> Result<Timed<Response>, AppError> {
+    let Timed(bytes, spans) = blocking(db, move |c| plane_roster(c, q.period.as_deref())).await?;
+    Ok(Timed(octet(bytes), spans))
+}
+
+async fn plane_metric_route(
+    State(db): State<Shared>,
+    Query(q): Query<PlaneMetricQuery>,
+) -> Result<Timed<Response>, AppError> {
+    let Timed(found, spans) = blocking(db, move |c| {
+        let metric = q.metric.as_deref().unwrap_or("");
+        plane_metric(c, q.period.as_deref(), metric)
+    })
+    .await?;
+    let res = match found {
+        Some(bytes) => octet(bytes),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "unknown metric" })),
+        )
+            .into_response(),
+    };
+    Ok(Timed(res, spans))
+}
+
+async fn plane_names_route(
+    State(db): State<Shared>,
+    Query(q): Query<PeriodQuery>,
+) -> Result<Timed<Response>, AppError> {
+    let Timed(bytes, spans) = blocking(db, move |c| plane_names(c, q.period.as_deref())).await?;
+    Ok(Timed(octet(bytes), spans))
+}
+
+async fn plane_puuid_route(
+    State(db): State<Shared>,
+    Path(row): Path<String>,
+    Query(q): Query<PeriodQuery>,
+) -> Result<Timed<Response>, AppError> {
+    let Timed(found, spans) =
+        blocking(db, move |c| plane_puuid(c, q.period.as_deref(), &row)).await?;
+    let res = match found {
+        Some(puuid) => Json(json!({ "puuid": puuid })).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "unknown player" })),
+        )
+            .into_response(),
+    };
+    Ok(Timed(res, spans))
 }
 
 #[cfg(test)]

@@ -215,7 +215,7 @@ pub(super) async fn blocking<T: Send + 'static>(
 /// the data has not changed (`ETag`: the browser's `If-None-Match` is answered without any query).
 pub(super) async fn server_timing(State(api): State<Shared>, req: Request, next: Next) -> Response {
     let started = Instant::now();
-    let path = req.uri().path();
+    let path = req.uri().path().to_string();
     let cacheable = path.starts_with("/api/") && path != "/api/health";
     let route = req
         .extensions()
@@ -234,23 +234,30 @@ pub(super) async fn server_timing(State(api): State<Shared>, req: Request, next:
     {
         served = "not-modified";
         StatusCode::NOT_MODIFIED.into_response()
-    } else if let Some(body) = cacheable
+    } else if let Some((body, content_type)) = cacheable
         .then(|| {
             let answers = api.answers.lock().expect("answers poisoned");
             answers
                 .by_url
                 .get(&url)
-                .filter(|(v, _)| *v == version)
-                .map(|(_, b)| b.clone())
+                .filter(|(v, _, _)| *v == version)
+                .map(|(_, b, t)| (b.clone(), t.clone()))
         })
         .flatten()
     {
         served = "cache";
-        ([(CONTENT_TYPE, "application/json")], body).into_response()
+        let mut res = Response::new(Body::from(body));
+        res.headers_mut().insert(CONTENT_TYPE, content_type);
+        res
     } else {
         let res = next.run(req).await;
         if cacheable && res.status() == StatusCode::OK {
             let (parts, body) = res.into_parts();
+            let content_type = parts
+                .headers
+                .get(CONTENT_TYPE)
+                .cloned()
+                .unwrap_or_else(|| HeaderValue::from_static("application/json"));
             match to_bytes(body, ANSWERS_MAX).await {
                 Ok(bytes) => {
                     let mut answers = api.answers.lock().expect("answers poisoned");
@@ -258,7 +265,9 @@ pub(super) async fn server_timing(State(api): State<Shared>, req: Request, next:
                         *answers = Answers::default();
                     }
                     answers.bytes += bytes.len();
-                    answers.by_url.insert(url, (version, bytes.clone()));
+                    answers
+                        .by_url
+                        .insert(url, (version, bytes.clone(), content_type));
                     Response::from_parts(parts, Body::from(bytes))
                 }
                 Err(_) => Response::from_parts(parts, Body::empty()),
@@ -284,6 +293,11 @@ pub(super) async fn server_timing(State(api): State<Shared>, req: Request, next:
             }
             res.headers_mut()
                 .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        }
+        if path.starts_with("/api/plane") {
+            if let Ok(v) = HeaderValue::from_str(&version.to_string()) {
+                res.headers_mut().insert("x-pinkward-data", v);
+            }
         }
     }
     res

@@ -241,7 +241,11 @@ The whole computation is set-based: the games of every player are grouped once p
 
 Responses carry `Server-Timing` (each SQL query and the total) and an `ETag` that holds until the writer commits a change: a matching `If-None-Match` gets a 304 with no query. The data version behind the ETag and the answer cache moves when the models change: once when a transform pass commits (not on reads, a rolled-back pass, or the collector's own `_state_*` bookkeeping), so the cache holds between passes while the collection runs. The server reads through a pool of connections separate from the writer's, so a transform pass does not hold up the API. An unknown query parameter bypasses the response cache (`&cold=1`, used by `perf-check`). `pinkward sql "EXPLAIN ANALYZE …"` runs a query on the database, to profile one. The API's connections set `asof_loop_join_threshold = 0`: ranking a few averages in a reference (`ASOF JOIN`) is then a sorted lookup, not the nested loop over every pair DuckDB picks for a small join (the player sheet's champions: 46 → 31 ms).
 
-JSON only, served by axum. The built front end (`web/dist`) is served by the same binary. Every route that depends on time accepts `period` (days, one of `metric_periods`; default the longest). An unknown value, sort, direction or number answers `400 {"error": ...}`. Nothing is computed per request except the slice of one player on one champion.
+JSON and binary (the player plane below), served by axum. Responses are compressed (gzip, zstd and brotli, according
+to `Accept-Encoding`); the response cache stores the body with its content type and keeps working with `ETag`/304.
+The built front end (`web/dist`) is served by the same binary. Every route that depends on time accepts `period`
+(days, one of `metric_periods`; default the longest). An unknown value, sort, direction or number answers
+`400 {"error": ...}`. Nothing is computed per request except the slice of one player on one champion.
 
 ### `GET /api/health`
 
@@ -298,6 +302,28 @@ The players who played in the period, with the percentiles of their main role of
 - `champion=<name>` (case insensitive) keeps only the players who have a rating on that champion in the period, and sorts them by it ("the best Naafiri players"): the rating is the one of `sort=rating:<name>`, else the default rating, and the sort is on the champion's score unless another sort (`lp`, `games`...) is asked. Each row then also has `champion_rating`, `champion_games` and `champion_role` (the role the champion was played most in; `role` restricts the roles looked at, as well as the main role).
 
 `games` and `winrate` are those of the period. `tier`, `rank`, `league_points` are the latest ranked solo entry (null if none). `percentiles` has one key per metric the player has a value for (player-grain metrics: percentile of the whole history, whatever the period).
+
+### The player plane (binary, columnar)
+
+The front draws every player of a period without JSON: typed columns read as browser typed arrays, built directly from
+`player_list` (`src/serve/plane.rs`). All integers are little-endian, every answer carries
+`x-pinkward-data: <data version>` (the version of the `ETag`), and the roster, metric columns and names of one version
+share the same row order (the same table, period filter and `ORDER BY player_id`; every column has `n` entries).
+
+- `GET /api/plane?period=<days>` → `application/octet-stream`. Header (16 bytes): magic `PWP1`, u32 `n`, u32
+  `period_days`, u32 `reserved` (0). Then, directly one after the other: `row` u32[n] (1 to n: the internal ids are
+  63-bit hashes, the roster numbers its rows instead), `lp` u16[n] (clamped 0..65535, 0 when unranked), `games` u16[n] (clamped), `role` u8[n] (`0` TOP,
+  `1` JUNGLE, `2` MIDDLE, `3` BOTTOM, `4` UTILITY, `255` unknown = main role of the period), `tier` u8[n] (`0` IRON,
+  `1` BRONZE, `2` SILVER, `3` GOLD, `4` PLATINUM, `5` EMERALD, `6` DIAMOND, `7` MASTER, `8` GRANDMASTER,
+  `9` CHALLENGER, `255` unranked), `flags` u8[n] (bit 0: tracked).
+- `GET /api/plane/metric?period=<days>&metric=<name>` → `application/octet-stream`. Header `PWM1`, u32 `n`, u32
+  `period_days`, u32 `reserved`, then u16[n]: the percentile of that metric in tenths of a point (0..1000) for the
+  player's main role, `65535` when the player has none. The metric index is its position in the catalog sorted by
+  metric, as in `player_list.tenths`. An unknown metric answers `404 {"error": "unknown metric"}`.
+- `GET /api/plane/names?period=<days>` → `application/octet-stream`. Header `PWN1`, u32 `n`, u32 `period_days`, u32
+  `bytes`, then u32 offsets[n+1] into the UTF-8 blob (`riot_id` "Name#TAG") that follows. Loaded after first paint.
+- `GET /api/plane/puuid/{row}?period=<days>` → `{"puuid": "..."}`: the player of a roster row, to open their sheet
+  on click (`404 {"error": "unknown player"}` outside the roster).
 
 ### `GET /api/champions?period=&role=`
 

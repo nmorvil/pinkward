@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   on the bundled snapshot without a `pinkward.toml`, database or Riot key; the server marks the page in demo mode,
   `/api/health` answers `{"status":"ok","mode":"demo"}` and the interface shows a short notice with the source link.
 - The Docker image is published for `linux/arm64` too (Apple silicon, ARM servers), with its SBOM and provenance.
+- The binary, columnar player plane: `/api/plane` (roster columns), `/api/plane/metric` (one metric's percentiles),
+  `/api/plane/names` (Riot IDs as a UTF-8 blob with offsets) and `/api/plane/puuid/{row}`, all tagged with
+  `x-pinkward-data` (the data version).
+- Response compression (gzip, zstd, brotli) for the API and static files, composed with the answer cache and ETags;
+  cached answers keep their content type (`application/octet-stream` for the plane).
 
 ### Changed
 
