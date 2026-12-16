@@ -1,9 +1,9 @@
-// Screenshots of the showcase (/kit) and table performance measures. The showcase is only in development builds:
-// `npm run captures` builds one in `dist-kit/` first.
-// Run: `cd web && npm run build && node scripts/captures.mjs`.
+// Screenshots of the showcase (#/kit) and table performance measures. The showcase is only in development builds:
+// `npm run captures` builds one in `dist-kit/` first, then runs this (`npm run captures -- charts` for one part).
+// The screens themselves: `scripts/perf.mjs` (timings and screenshots on the mock).
 // Produces captures/kit-1440.png, kit-1920.png (full page, ×2), kit-table-scroll.png, detail shots,
 // and captures/perf.json.
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { extname, join, normalize } from "node:path"
 import { chromium } from "playwright"
@@ -427,64 +427,6 @@ if (want("perf")) {
   console.log(JSON.stringify(perf, null, 2))
   writeFileSync(join(out, "perf.json"), JSON.stringify(perf, null, 2))
   await ctx.close()
-}
-
-if (want("screens")) {
-  // The scouting, player and comparison screens, on the recorded data (src/mock/).
-  const players = JSON.parse(readFileSync(join(process.cwd(), "src/mock/players.json"), "utf8")).players
-  const [a, b] = [players[0].puuid, players[1].puuid]
-  const detail = JSON.parse(readFileSync(join(process.cwd(), `src/mock/player/${a}.json`), "utf8"))
-  const topChampion = [...detail.champions].sort((x, y) => y.games - x.games)[0].champion_name
-  const base = "http://127.0.0.1:4180/?mock=1#"
-  for (const [w, h, touch] of [[1440, 900, false], [1920, 1080, false], [390, 844, true]]) {
-    const shot = async (name, hash, wait, full, act) => {
-      const { ctx, page } = await open(w, h, 2, touch, `${base}${hash}`, wait)
-      if (act) await act(page)
-      await page.waitForTimeout(600)
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
-      if (overflow > 0) console.log(`${name} ${w}: horizontal overflow ${overflow}px`)
-      if (full) {
-        // The page scrolls inside .app-body: give it the room of its content for the capture.
-        const need = await page.evaluate(() => document.querySelector(".app-body").scrollHeight + 60)
-        await page.setViewportSize({ width: w, height: Math.max(h, need) })
-        await page.waitForTimeout(500)
-      }
-      await page.screenshot({ path: join(out, `screen-${name}-${w}.png`) })
-      await ctx.close()
-    }
-    await shot("scouting", "/", ".ui-dt-row", false)
-    await shot("scouting-combat", "/", ".ui-dt-row", false, async (page) => {
-      await page.getByRole("radio", { name: "Combat" }).click()
-      await page.waitForTimeout(400)
-    })
-    await shot("player", `/player/${a}`, ".pizza", true)
-    await shot("player-combat", `/player/${a}`, ".pizza", true, async (page) => {
-      await page.getByRole("radio", { name: "Combat" }).click()
-      await page.waitForTimeout(500)
-    })
-    await shot("player-champion", `/player/${a}`, ".pizza", true, async (page) => {
-      await page.getByRole("button", { name: /Champion/ }).first().click()
-      await page.waitForTimeout(300)
-      await page.locator(".ui-menu-item", { hasText: topChampion }).first().click()
-      await page.waitForTimeout(800)
-    })
-    await shot("compare", `/compare/${a}/${b}`, ".ui-cmp", true)
-    await shot("compare-all", `/compare/${a}/${b}`, ".ui-cmp", true, async (page) => {
-      await page.getByRole("button", { name: "Show all metrics" }).click()
-      await page.waitForTimeout(500)
-    })
-    if (w === 1440) {
-      await shot("palette", `/player/${a}`, ".pizza", false, async (page) => {
-        await page.getByRole("button", { name: "Compare" }).first().click()
-        await page.waitForTimeout(500)
-        await page.keyboard.type("ta")
-      })
-      await shot("export", `/player/${a}`, ".pizza", false, async (page) => {
-        await page.getByRole("button", { name: "Export" }).first().click()
-        await page.waitForTimeout(800)
-      })
-    }
-  }
 }
 
 await browser.close()
