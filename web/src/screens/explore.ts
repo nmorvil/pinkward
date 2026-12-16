@@ -74,8 +74,7 @@ const Msg = UiSchema.TaggedEnum({
   OpenedPlayer: { index: Schema.Number },
   ResolvedPlayer: { index: Schema.Number, puuid: Schema.String },
   ResolveFailed: { index: Schema.Number },
-  Brushed: { indices: typed<Uint32Array>() },
-  Drawn: { ms: Schema.Number }
+  Brushed: { indices: typed<Uint32Array>() }
 })
 type Msg = typeof Msg.Type
 
@@ -101,7 +100,6 @@ const Model = Schema.Struct({
   highlighted: typed<Uint32Array>(),
   selected: Schema.NullOr(typed<Uint32Array>()),
   trackedOnly: Schema.Boolean,
-  drawnMs: Schema.Number,
   pendingIndex: Schema.NullOr(Schema.Number),
   error: Schema.NullOr(ApiError),
   attempt: Schema.Number,
@@ -320,8 +318,7 @@ const Chart = (h: Html.H<Msg>, o: {
       yHref: href(metricRoute(o.yMetric.metric, roleQuery))
     },
     onPick: (index) => Msg.OpenedPlayer({ index }),
-    onBrush: (indices) => Msg.Brushed({ indices }),
-    onDrawn: (ms) => Msg.Drawn({ ms })
+    onBrush: (indices) => Msg.Brushed({ indices })
   })
 }
 
@@ -361,10 +358,6 @@ const View = (h: Html.H<Msg>, o: {
   const items = metricItems(o.catalog)
   const shown = selecting ? m.selected!.length : m.visible
   const visibleText = plural(shown, { one: "chart.players.one", other: "chart.players.other" })
-  const timing = t("explore.drawn", {
-    ms: num(m.drawnMs, m.drawnMs >= 10 ? 0 : 1),
-    points: plural(m.visible, { one: "explore.points.one", other: "explore.points.other" })
-  })
   const rowsView = rows.length === 0
     ? [Text(h, { tone: "faint" }).children(t("explore.empty.title"))]
     : [ListRows(h, {
@@ -436,8 +429,7 @@ const View = (h: Html.H<Msg>, o: {
         title: selecting ? t("explore.selection") : t("explore.topRight"),
         children: [
           h.p.class("explore-count").children(visibleText),
-          ...rowsView,
-          h.p.class("explore-timing").children(timing)
+          ...rowsView
         ]
       })
     )
@@ -491,7 +483,6 @@ const ExploreBase = Html.component({
       highlighted: roster === null ? new Uint32Array(0) : trackedOf(roster),
       selected: null,
       trackedOnly: false,
-      drawnMs: 0,
       pendingIndex: null,
       error: null,
       attempt: 0,
@@ -652,8 +643,6 @@ const ExploreBase = Html.component({
         dimOutside(m.mask, selected)
         return $.set({ ...m, selected, maskVersion: m.maskVersion + 1 })
       }
-      case "Drawn":
-        return Math.abs(m.drawnMs - msg.ms) < 0.01 ? m : $.set({ ...m, drawnMs: msg.ms })
     }
   },
   subscriptions: ({ model, props }) => {
