@@ -83,6 +83,18 @@ impl Db {
     }
 }
 
+/// Points DuckDB's spill at `dir`. DuckDB refuses to set it again once a query has used it, even to the same path:
+/// `run` keeps its connection from one pass to the next.
+pub fn spill_to(conn: &Connection, dir: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let current: String =
+        conn.query_row("SELECT current_setting('temp_directory')", [], |r| r.get(0))?;
+    if std::path::Path::new(&current) != dir {
+        conn.execute_batch(&format!("SET temp_directory = {}", crate::sql::path(dir)))?;
+    }
+    Ok(())
+}
+
 /// A connection of the API, cloned from `conn`. The API ranks a few averages in a reference of thousands of rows
 /// (`ASOF JOIN`): DuckDB would make that small join a nested loop over every pair, 1.5 times slower than the sort.
 pub fn reader(conn: &Connection) -> Result<Connection> {

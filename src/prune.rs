@@ -229,13 +229,11 @@ pub fn run(cfg: &Config, db: &Db, dry_run: bool) -> Result<()> {
     let tiers = kept_tiers(cfg);
     state_tables(db)?;
     db.with(|conn| {
-        let tmp = cfg.storage.dir.join("tmp");
-        std::fs::create_dir_all(&tmp)?;
+        crate::db::spill_to(conn, &cfg.storage.dir.join("tmp"))?;
         conn.execute_batch(&format!(
-            "SET memory_limit = {}; SET temp_directory = {}; SET preserve_insertion_order = true;
+            "SET memory_limit = {}; SET preserve_insertion_order = true;
              CREATE TABLE IF NOT EXISTS _state_pruned(match_id VARCHAR PRIMARY KEY, pruned_at TIMESTAMP, models_done BOOLEAN);",
             lit(&cfg.storage.memory_limit),
-            path(&tmp)
         ))?;
         let lots = list_lots(&riot);
         riot_views(conn, &riot, &lots)?;

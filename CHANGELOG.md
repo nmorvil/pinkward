@@ -16,6 +16,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A param change recomputes only the models and metrics whose SQL reads it, not every model.
 - `[params]` can be lists.
 
+### Fixed
+
+- `pinkward run` no longer fails every transform after a pass that spilled to disk ("Cannot switch temporary
+  directory after the current one has been used").
+
 ### Upgrading
 
 - Add `lane_minutes = [5, 10, 15]` and `lane_levels = [2, 6]` to `[params]` of your `pinkward.toml` (`pinkward check`

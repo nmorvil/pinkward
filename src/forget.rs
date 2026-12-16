@@ -292,16 +292,15 @@ pub fn run(cfg: &Config, db: &Db, target: &str) -> Result<()> {
     state_tables(db)?;
     let riot = cfg.riot_dir();
     let tmp = cfg.storage.dir.join("tmp");
-    std::fs::create_dir_all(&tmp)?;
     let mut puuids: Vec<String> = Vec::new();
     let mut puuid: Option<String> = None;
     let mut report = (0usize, 0u64, 0usize);
     db.with(|conn| {
         state_table(conn)?;
+        crate::db::spill_to(conn, &tmp)?;
         conn.execute_batch(&format!(
-            "SET memory_limit = {}; SET temp_directory = {}; SET preserve_insertion_order = true;",
+            "SET memory_limit = {}; SET preserve_insertion_order = true;",
             lit(&cfg.storage.memory_limit),
-            crate::sql::path(&tmp)
         ))?;
         let lots = list_lots(&riot);
         riot_views(conn, &riot, &lots)?;

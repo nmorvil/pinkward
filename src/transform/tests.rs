@@ -573,3 +573,25 @@ fn an_account_fetched_twice_is_one_player() {
     );
     std::fs::remove_dir_all(&base).ok();
 }
+
+#[test]
+fn a_pass_after_one_that_spilled_to_disk() {
+    // The second pass of `pinkward run` failed after a first pass that had spilled (`db::spill_to`).
+    let dir = std::env::temp_dir().join(format!("pinkward-spill-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = test_cfg(&dir);
+    let db = Db::from_connection(Connection::open(dir.join("pinkward.duckdb")).unwrap());
+    db.with(|c| super::flat::setup(c, &cfg)).unwrap();
+    db.with(|c| {
+        c.execute_batch(
+            "SET memory_limit = '128MB'; SET threads = 2;
+             CREATE TABLE spilled AS SELECT i, md5(i::VARCHAR) AS h FROM range(6000000) t(i) ORDER BY h;",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let again = db.with(|c| super::flat::setup(c, &cfg));
+    drop(db);
+    std::fs::remove_dir_all(&dir).unwrap();
+    again.unwrap();
+}

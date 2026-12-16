@@ -33,18 +33,17 @@ fn sql_literal(name: &str, v: &toml::Value) -> Result<String> {
 
 pub(super) fn setup(conn: &Connection, cfg: &Config) -> Result<()> {
     let tmp = cfg.storage.dir.join("tmp");
-    std::fs::create_dir_all(&tmp)?;
     crate::keys::install(conn)?;
     conn.execute_batch(&format!(
-        "SET preserve_insertion_order = false; SET checkpoint_threshold = '4GB'; SET parquet_metadata_cache = true; SET memory_limit = '{0}'; SET VARIABLE pw_memory_limit = '{0}'; SET temp_directory = {1};
+        "SET preserve_insertion_order = false; SET checkpoint_threshold = '4GB'; SET parquet_metadata_cache = true; SET memory_limit = '{0}'; SET VARIABLE pw_memory_limit = '{0}';
          CREATE TABLE IF NOT EXISTS _state_models(model VARCHAR PRIMARY KEY, fingerprint VARCHAR);
          CREATE TABLE IF NOT EXISTS _state_lots(model VARCHAR, lot VARCHAR, PRIMARY KEY (model, lot));
          CREATE TABLE IF NOT EXISTS _state_fit(model VARCHAR PRIMARY KEY, input_rows BIGINT);
          ALTER TABLE _state_fit ADD COLUMN IF NOT EXISTS source_rows BIGINT;
          CREATE TABLE IF NOT EXISTS _state_gen(model VARCHAR PRIMARY KEY, gen BIGINT, ver BIGINT);",
         cfg.storage.memory_limit.replace('\'', ""),
-        crate::sql::path(&tmp),
     ))?;
+    crate::db::spill_to(conn, &tmp)?;
     // Before the flat Parquet lots, `riot_*` were tables of this database: they are views now.
     for d in DEFS {
         if table_exists(conn, d.name)? {
