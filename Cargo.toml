@@ -25,7 +25,7 @@ duckdb = { version = "1", features = ["bundled", "json", "parquet"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 axum = "0.8"
-tower-http = { version = "0.6", features = ["fs", "compression-gzip", "compression-zstd", "compression-br"] }
+tower-http = { version = "0.7", features = ["fs", "compression-gzip", "compression-zstd", "compression-br"] }
 notify = "6"
 futures = "0.3"
 libc = "0.2"
