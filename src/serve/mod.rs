@@ -36,13 +36,14 @@ use axum::{
     extract::{Path, Query, Request, State},
     http::StatusCode,
     middleware::{self, Next},
-    response::{IntoResponse, Response},
-    routing::get,
+    response::{Html, IntoResponse, Response},
+    routing::{any, get},
     Json, Router,
 };
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
+    path::Path as FsPath,
     sync::{Arc, Mutex},
 };
 use tower_http::services::{ServeDir, ServeFile};
@@ -63,6 +64,11 @@ impl Period {
     }
 }
 
+/// Address the demo server and the shipped configuration listen on.
+pub const DEFAULT_ADDR: &str = "0.0.0.0:8080";
+/// The built front end, served by `serve` and `demo`.
+pub const WEB_DIST: &str = "web/dist";
+
 /// Connections reading in parallel: the API answers several requests at once while the writer keeps its own.
 const READERS: usize = 6;
 
@@ -70,6 +76,14 @@ pub async fn run(cfg: Config, db: Db) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(&cfg.serve.addr).await?;
     tracing::info!("serving on {}", listener.local_addr()?);
     axum::serve(listener, router(Readers::new(&db, READERS)?)).await?;
+    Ok(())
+}
+
+/// Serve the built front end with the sample snapshot: no configuration, database or Riot key.
+pub async fn run_demo(addr: &str) -> Result<()> {
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    tracing::info!("serving the demo on {}", listener.local_addr()?);
+    axum::serve(listener, demo_router(FsPath::new(WEB_DIST))).await?;
     Ok(())
 }
 
@@ -103,7 +117,7 @@ pub fn router(readers: Arc<Readers>) -> Router {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos()),
     });
-    let mut app = Router::new()
+    let app = Router::new()
         .route("/api/health", get(health))
         .route("/api/players", get(players))
         .route("/api/players/{puuid}", get(player))
@@ -119,23 +133,102 @@ pub fn router(readers: Arc<Readers>) -> Router {
         .route("/api/ratings", get(ratings))
         .layer(middleware::from_fn_with_state(db.clone(), server_timing))
         .with_state(db);
-    let dist = std::path::Path::new("web/dist");
+    let app = with_dist(app, FsPath::new(WEB_DIST));
+    protect(app)
+}
+
+/// Serves the built front end and its SPA fallback when `dist` exists.
+fn with_dist(app: Router, dist: &FsPath) -> Router {
     if dist.is_dir() {
-        app = app.fallback_service(
-            ServeDir::new(dist).fallback(ServeFile::new(dist.join("index.html"))),
-        );
+        app.fallback_service(ServeDir::new(dist).fallback(ServeFile::new(dist.join("index.html"))))
+    } else {
+        app
     }
+}
+
+/// Optional shared-password access (`PINKWARD_PASSWORD`), on the whole instance.
+fn protect(app: Router) -> Router {
     if let Some(password) = std::env::var("PINKWARD_PASSWORD")
         .ok()
         .map(|p| p.trim().to_string())
         .filter(|p| !p.is_empty())
     {
-        app = app.layer(middleware::from_fn(move |req: Request, next: Next| {
+        app.layer(middleware::from_fn(move |req: Request, next: Next| {
             let password = password.clone();
             async move { basic_auth(req, next, &password).await }
-        }));
+        }))
+    } else {
+        app
     }
-    app
+}
+
+const DEMO_META: &str = r#"<meta name="pinkward-mode" content="demo">"#;
+
+fn demo_meta(html: &str) -> String {
+    match html.find("</head>") {
+        Some(i) => format!("{}  {DEMO_META}\n{}", &html[..i], &html[i..]),
+        None => format!("{DEMO_META}\n{html}"),
+    }
+}
+
+#[derive(Clone)]
+struct DemoState {
+    index: Arc<Option<String>>,
+}
+
+async fn demo_index(State(state): State<DemoState>) -> Response {
+    match state.index.as_ref() {
+        Some(html) => Html(html.clone()).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            "web/dist/index.html is missing; build the front end first\n",
+        )
+            .into_response(),
+    }
+}
+
+async fn demo_health() -> Json<Value> {
+    Json(json!({
+        "status": "ok",
+        "mode": "demo",
+        "ok": true,
+        "problems": [],
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
+}
+
+async fn demo_api_not_found() -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({ "error": "not available in demo" })),
+    )
+}
+
+/// The demo router: the built front with the mode meta, `/api/health`, and a 404 for every other API route.
+pub fn demo_router(dist: &FsPath) -> Router {
+    let index = std::fs::read_to_string(dist.join("index.html"))
+        .ok()
+        .map(|html| demo_meta(&html));
+    let state = DemoState {
+        index: Arc::new(index),
+    };
+    let mut app = Router::new()
+        .route("/api/health", get(demo_health))
+        .route("/api/{*rest}", any(demo_api_not_found))
+        .route("/api", any(demo_api_not_found))
+        .route("/api/", any(demo_api_not_found))
+        .route("/", get(demo_index))
+        .route("/index.html", get(demo_index))
+        .with_state(state.clone());
+    if dist.is_dir() {
+        let fallback = Router::new().fallback(get(demo_index)).with_state(state);
+        app = app.fallback_service(
+            ServeDir::new(dist)
+                .append_index_html_on_directories(false)
+                .fallback(fallback),
+        );
+    }
+    protect(app)
 }
 
 async fn health() -> Json<Value> {
@@ -224,4 +317,65 @@ async fn player_rank_history(
     })
     .await?
     .json())
+}
+
+#[cfg(test)]
+mod demo_tests {
+    use super::demo_router;
+
+    #[tokio::test]
+    async fn demo_serves_the_front_with_its_mode_and_health() {
+        let dir = std::env::temp_dir().join(format!(
+            "pinkward-demo-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("index.html"),
+            "<!doctype html><html><head><title>Pinkward</title></head><body><div id=\"root\"></div></body></html>",
+        )
+        .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let app = demo_router(&dir);
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = reqwest::Client::new();
+
+        let index = http.get(format!("{url}/")).send().await.unwrap();
+        assert_eq!(index.status(), 200);
+        let html = index.text().await.unwrap();
+        assert!(
+            html.contains(r#"<meta name="pinkward-mode" content="demo">"#),
+            "{html}"
+        );
+
+        let route = http.get(format!("{url}/player/foo")).send().await.unwrap();
+        assert_eq!(route.status(), 200);
+        assert!(route
+            .text()
+            .await
+            .unwrap()
+            .contains(r#"<meta name="pinkward-mode" content="demo">"#));
+
+        let health = http.get(format!("{url}/api/health")).send().await.unwrap();
+        assert_eq!(health.status(), 200);
+        let body: serde_json::Value =
+            serde_json::from_str(&health.text().await.unwrap()).unwrap();
+        assert_eq!(body["status"], "ok");
+        assert_eq!(body["mode"], "demo");
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["problems"], serde_json::json!([]));
+
+        let players = http.get(format!("{url}/api/players")).send().await.unwrap();
+        assert_eq!(players.status(), 404);
+        let api = http.get(format!("{url}/api/")).send().await.unwrap();
+        assert_eq!(api.status(), 404);
+
+        server.abort();
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
 }

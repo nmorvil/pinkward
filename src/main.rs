@@ -68,6 +68,12 @@ enum Cmd {
     },
     /// HTTP API
     Serve,
+    /// Serve the built front end with the bundled sample data (no config, database or Riot key)
+    Demo {
+        /// Address to listen on (default 0.0.0.0:8080, or PINKWARD_ADDR)
+        #[arg(long)]
+        addr: Option<String>,
+    },
     /// Run one SQL statement on the database and print the rows (`EXPLAIN ANALYZE ...` to profile a query)
     Sql {
         sql: String,
@@ -196,6 +202,14 @@ async fn main() -> Result<()> {
         // Before the database is opened: it can run while an instance is running.
         return check::run(dir, &cli.config);
     }
+    if let Cmd::Demo { addr } = &cli.cmd {
+        let addr = addr
+            .clone()
+            .or_else(|| std::env::var("PINKWARD_ADDR").ok())
+            .filter(|a| !a.trim().is_empty())
+            .unwrap_or_else(|| serve::DEFAULT_ADDR.to_string());
+        return serve::run_demo(&addr).await;
+    }
     let cfg = config::Config::load(&cli.config)?;
     std::fs::create_dir_all(cfg.riot_dir())?;
     let db = db::Db::open(&cfg)?;
@@ -255,6 +269,7 @@ async fn main() -> Result<()> {
         }
         Cmd::Compact { lots_per_file } => storage::compact(&cfg, &db, lots_per_file),
         Cmd::Serve => serve::run(cfg, db).await,
+        Cmd::Demo { .. } => Ok(()),
         Cmd::Sql {
             sql,
             repeat,

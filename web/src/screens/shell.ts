@@ -32,6 +32,16 @@ export const Legal = <M>(h: Html.H<M>) =>
     h.p.children(t("legal.riot"))
   )
 
+/** The notice of the mock/demo mode: sample data and anonymized players, without taking space from the screens. */
+export const DemoNotice = <M>(h: Html.H<M>) =>
+  h.div.class("app-demo").attr("role", "note").children(
+    h.span.class("app-demo-text").children(t("demo.notice")),
+    h.a.class("app-source").attr("href", SOURCE_URL).attr("target", "_blank").attr("rel", "noopener").children(
+      Icon(h, "code", { size: 12 }),
+      t("demo.source")
+    )
+  )
+
 /** The palette's screens: `go:<address>`. */
 const SCREEN_ITEMS = (): ReadonlyArray<CommandItem> => [
   { id: `go:${href(SCOUTING)}`, group: t("app.screens"), label: t("app.scouting"), icon: "users" },

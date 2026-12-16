@@ -33,6 +33,7 @@ import {
   WatchStore
 } from "../data/watch.ts"
 import { num, t } from "../i18n/index.ts"
+import { mockMode } from "../mode.ts"
 import { ErrorState, Sidebar, Skeleton, Toasts, Topbar } from "../ui/index.ts"
 import { typed } from "../ui/typed.ts"
 import { pageAt, pageComponent } from "./pages.ts"
@@ -67,6 +68,7 @@ import {
   CommandPalette,
   ComparePage,
   crumbs,
+  DemoNotice,
   Legal,
   onScouting,
   paletteProps,
@@ -510,7 +512,10 @@ const AppBase = Html.component({
     return h.div.class("app").children(
       Sidebar(h, { brand: "Pinkward", sections, open: model.menu, onClose: Msg.ClosedMenu(), footer: [Legal(h)] }),
       h.div.class("app-main").children(
-        Topbar(h, { onMenu: Msg.OpenedMenu(), crumbs: crumbs(route, nameOf) }),
+        h.div.class("app-top").children(
+          Topbar(h, { onMenu: Msg.OpenedMenu(), crumbs: crumbs(route, nameOf) }),
+          mockMode() && DemoNotice(h)
+        ),
         model.scoutingSeen &&
           h.main.key("scouting").class(`${hidden(onTable)} fill`).attr("tabindex", "-1")
             .onMount(Parked({ parked: !onTable })).children(

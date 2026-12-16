@@ -154,6 +154,8 @@ export const screens = {
   "watch.empty.title": "No watched players",
   "watch.empty.text": "Mark a player with the star in the table or on their sheet, or import a club's file.",
   "app.source": "Source code",
+  "demo.notice": "Demo: sample data, anonymized players",
+  "demo.source": "Source code",
   "legal.riot":
     "Pinkward isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc."
 } as const

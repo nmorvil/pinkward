@@ -7,6 +7,7 @@ import { BrowserHost, BrowserRouter } from "@effect/ui/html"
 import { Effect, Layer } from "effect"
 import { ApiLive } from "./data/api.ts"
 import { WatchStoreLive } from "./data/watch.ts"
+import { mockMode } from "./mode.ts"
 import { App, appProps } from "./screens/App.ts"
 import { AppRoute } from "./screens/routes.ts"
 
@@ -22,8 +23,9 @@ const FontSubsets = Layer.effectDiscard(Effect.sync(() => {
   else setTimeout(load, 1000)
 }))
 
-// `?mock=1`: the bundled snapshot answers instead of the server (its code loads only then).
-const ApiLayer = new URLSearchParams(location.search).get("mock") === "1"
+// The demo server's mode meta or `?mock=1`: the bundled snapshot answers instead of the server (its code loads only
+// then).
+const ApiLayer = mockMode()
   ? Layer.unwrap(Effect.promise(() => import("./data/mock.ts")).pipe(Effect.map((m) => m.ApiMock)))
   : ApiLive
 

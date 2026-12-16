@@ -581,8 +581,8 @@ fn a_pass_after_one_that_spilled_to_disk() {
     std::fs::create_dir_all(&dir).unwrap();
     let cfg = test_cfg(&dir);
     let db = Db::from_connection(Connection::open(dir.join("pinkward.duckdb")).unwrap());
-    db.with(|c| super::flat::setup(c, &cfg)).unwrap();
-    db.with(|c| {
+    db.write(|c| super::flat::setup(c, &cfg)).unwrap();
+    db.write(|c| {
         c.execute_batch(
             "SET memory_limit = '128MB'; SET threads = 2;
              CREATE TABLE spilled AS SELECT i, md5(i::VARCHAR) AS h FROM range(6000000) t(i) ORDER BY h;",
@@ -590,7 +590,7 @@ fn a_pass_after_one_that_spilled_to_disk() {
         Ok(())
     })
     .unwrap();
-    let again = db.with(|c| super::flat::setup(c, &cfg));
+    let again = db.write(|c| super::flat::setup(c, &cfg));
     drop(db);
     std::fs::remove_dir_all(&dir).unwrap();
     again.unwrap();

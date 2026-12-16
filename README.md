@@ -65,13 +65,14 @@ The details, the measurements behind each decision and the API reference: [`docs
 
 ## Quick start
 
-### See the interface, no key needed
+### Try it without a key
 
 ```sh
-cd web && npm ci && npm run dev    # then open http://localhost:5173/?mock=1
+docker run --rm -p 8080:8080 ghcr.io/nmorvil/pinkward demo    # then open http://localhost:8080
 ```
 
-The interface runs on a bundled snapshot of fictional players.
+No Riot key, configuration or database: the binary serves the interface on a bundled snapshot of fictional,
+anonymized players.
 
 ### Run your own lab
 
@@ -99,6 +100,9 @@ export RIOT_API_KEY=RGAPI-...
 (cd web && npm ci && npm run build)   # the interface, served from web/dist
 cargo run --release -- run            # collect + transform + serve, forever, on :8080
 ```
+
+To preview the interface from source without a key: `cd web && npm ci && npm run dev`, then open
+<http://localhost:5173/?mock=1> (the same snapshot, or `cargo run --release -- demo` after building `web/dist`).
 
 ## Make it yours
 
@@ -142,6 +146,7 @@ Global option: `-c, --config <path>`, the configuration file (default `pinkward.
 | `collect` | One collection pass over the tracked players and leagues. | `--watch` keeps collecting, one pass every `interval_minutes`. |
 | `transform` | Rebuild every table from `transforms/`, `metrics/` and `ratings/`. | `--watch` recomputes on every change. |
 | `serve` | HTTP API and the built front end. | |
+| `demo` | Serve the built front end on the bundled sample snapshot (no config, database or Riot key). | `--addr <host:port>` (default `0.0.0.0:8080`, or `PINKWARD_ADDR`). |
 | `check` | Validate `transforms/`, `metrics/` and `ratings/` (headers, names, dependencies, weights) without computing anything. | `--dir <path>` project folder (default `.`). |
 | `leagues` | List the configured leagues now (all tiers and divisions), without collecting matches. | |
 | `forget` | Erase a player (puuid or Riot ID) from the data and keep them from being collected again. | |

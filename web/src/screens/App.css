@@ -2,6 +2,17 @@
 .app { display: flex; height: 100dvh; background: var(--bg); }
 .app .ui-sidebar { height: auto; flex: none; }
 .app-main { flex: 1; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+.app-top { display: flex; flex-direction: column; min-width: 0; }
+/* The mock/demo notice: one short line under the top bar, the source link always visible. */
+.app-demo {
+  display: flex; align-items: center; gap: var(--s2); min-width: 0; height: 28px; padding: 0 var(--s4);
+  border-bottom: 1px solid var(--line); background: var(--surface-1); color: var(--ink-3);
+  font-size: var(--text-xs); line-height: 1;
+}
+.app-demo-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-demo .app-source { flex: none; white-space: nowrap; font-size: inherit; }
+@media (max-width: 899px) { .app-demo { padding: 0 var(--s3); } }
+@media (max-width: 600px) { .app-demo { padding: 0 var(--s2); } }
 /* The table and the other screen share one place: the one not shown stays laid out and drawn, hidden (`parked`,
    see `App.ts`), so showing it again costs neither a layout nor a paint of its content. Each is its own layer
    (`will-change`): showing and hiding is the compositor's work. Nothing inherited changes (no `visibility`, no

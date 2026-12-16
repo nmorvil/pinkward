@@ -103,6 +103,21 @@ const openContext = async (browser, viewport, mobile = false) => {
 
 const waitScouting = (page) => page.waitForSelector(".app-main > .app-body:not(.parked) .ui-dt-row", { timeout: 20000 })
 
+// The mock/demo notice stays visible, on one short line, with the source link.
+const checkDemoNotice = async (page, label) => {
+  const notice = page.locator(".app-demo")
+  await notice.waitFor({ state: "visible", timeout: 5000 })
+  const text = (await notice.innerText()).trim()
+  assert.ok(text.includes("sample data") && text.includes("anonymized"), `${label}: demo notice text: ${text}`)
+  assert.equal(
+    await notice.locator("a").getAttribute("href"),
+    "https://github.com/nmorvil/pinkward",
+    `${label}: demo notice source link`
+  )
+  const box = await notice.boundingBox()
+  assert.ok(box !== null && box.height <= 32, `${label}: demo notice stays one line: ${JSON.stringify(box)}`)
+}
+
 const waitPlayer = (page) =>
   page.waitForSelector(".app-main > .app-body:not(.parked) .pl:not(.pending) .ui-panel-title", {
     timeout: 20000
@@ -133,6 +148,7 @@ const runDesktop = async (browser) => {
   try {
     await page.goto(`${base}#/`, { waitUntil: "load" })
     await waitScouting(page)
+    await checkDemoNotice(page, "desktop")
     const initial = await until(page, () => counts(page), "scouting counts")
     assert.ok(initial.total > 0, "scouting should list players")
     assert.ok((await active(page).locator(".ui-dt-row").count()) > 0, "scouting should show rows")
@@ -339,6 +355,7 @@ const runMobile = async (browser) => {
   try {
     await page.goto(`${base}#/`, { waitUntil: "load" })
     await waitScouting(page)
+    await checkDemoNotice(page, "mobile")
     const initial = await until(page, () => counts(page), "mobile scouting counts")
     assert.ok(initial.total > 0, "mobile scouting should list players")
     await checkNoOverflow(page, "scouting 390")
