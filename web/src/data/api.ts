@@ -150,47 +150,51 @@ const background = new Set<() => void>()
 /** A request of the user is on its way: background work waits. */
 export const userWaiting = () => userRequests > 0
 
+// The sharing stays by hand: Effect's request batching and `Effect.cached` share an answer, but neither cuts the request
+// when the last one waiting gives up, which is what makes a quick succession of clicks cheap.
 const join = (path: string, decode: Decode, user: boolean): Effect.Effect<Entry, ApiError, Api> =>
   Effect.flatMap(Effect.context<Api>(), (context) =>
-    Effect.suspend(() => {
-      let flight = inflight.get(path)
-      // A request over is no longer shared, even if its fiber ended before anyone could drop it.
-      if (flight === undefined || flight.fiber.pollUnsafe() !== undefined) {
-        const started: Flight = { fiber: Effect.runForkWith(context)(ask(path, decode)), users: 0 }
-        started.fiber.addObserver(() => {
-          if (inflight.get(path) === started) inflight.delete(path)
-        })
-        flight = started
-        if (started.fiber.pollUnsafe() === undefined) inflight.set(path, started)
-        else inflight.delete(path)
-      }
-      const f = flight
-      // Joined before the background is cut: a request both wanted goes on.
-      f.users++
-      if (user) {
-        userRequests++
-        for (const cut of background) cut()
-      }
-      return Fiber.await(f.fiber).pipe(
-        Effect.onExit(() =>
-          Effect.sync(() => {
-            if (user) userRequests--
-            f.users--
-            if (f.users === 0 && f.fiber.pollUnsafe() === undefined) {
-              if (inflight.get(path) === f) inflight.delete(path)
-              f.fiber.interruptUnsafe()
-            }
+    Effect.acquireUseRelease(
+      // Joining is not interruptible, and leaving always runs: the counts cannot leak.
+      Effect.sync(() => {
+        let flight = inflight.get(path)
+        // A request over is no longer shared, even if its fiber ended before anyone could drop it.
+        if (flight === undefined || flight.fiber.pollUnsafe() !== undefined) {
+          const started: Flight = { fiber: Effect.runForkWith(context)(ask(path, decode)), users: 0 }
+          started.fiber.addObserver(() => {
+            if (inflight.get(path) === started) inflight.delete(path)
           })
-        ),
-        Effect.flatMap((exit) =>
-          Exit.isSuccess(exit)
-            ? Effect.succeed(exit.value)
-            : Cause.hasInterruptsOnly(exit.cause)
-            ? Effect.fail(new Aborted({ url: path }))
-            : Effect.failCause(exit.cause)
-        )
+          flight = started
+          if (started.fiber.pollUnsafe() === undefined) inflight.set(path, started)
+          else inflight.delete(path)
+        }
+        // Joined before the background is cut: a request both wanted goes on.
+        flight.users++
+        if (user) {
+          userRequests++
+          for (const cut of background) cut()
+        }
+        return flight
+      }),
+      (f) => Fiber.await(f.fiber),
+      (f) =>
+        Effect.sync(() => {
+          if (user) userRequests--
+          f.users--
+          if (f.users === 0 && f.fiber.pollUnsafe() === undefined) {
+            if (inflight.get(path) === f) inflight.delete(path)
+            f.fiber.interruptUnsafe()
+          }
+        })
+    ).pipe(
+      Effect.flatMap((exit) =>
+        Exit.isSuccess(exit)
+          ? Effect.succeed(exit.value)
+          : Cause.hasInterruptsOnly(exit.cause)
+          ? Effect.fail(new Aborted({ url: path }))
+          : Effect.failCause(exit.cause)
       )
-    }))
+    ))
 
 /**
  * One request of the API. `peek` is the last answer seen, at once (undefined: never asked); `fetch` asks the server,

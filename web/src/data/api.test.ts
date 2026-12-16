@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Fiber, Layer, Stream } from "effect"
-import { type Answer, Api, catalog, player, players, type PlayersQuery, swr } from "./api.ts"
+import { type Answer, Api, catalog, player, players, type PlayersQuery, swr, userWaiting } from "./api.ts"
 import { errorText, HttpError, NetworkError } from "./errors.ts"
 import { ApiMock } from "./mock.ts"
 
@@ -145,6 +145,19 @@ describe("Api transport", () => {
       yield* Fiber.interrupt(waiting)
       yield* Effect.sleep("5 millis")
       expect(cut).toBe(true)
+    }).pipe(Effect.provide(api.layer))
+  })
+
+  it.live("leaves no request of the user counted, however the waiting ends", () => {
+    const api = fake(() => Effect.never)
+    return Effect.gen(function*() {
+      // Interrupted at once, before or after joining: the background must not stay blocked.
+      for (let i = 0; i < 20; i++) {
+        const waiting = yield* Effect.forkChild(player(`count-${i}`, { period: "30", role: "", champion: "" }).fetch)
+        if (i % 2 === 1) yield* Effect.yieldNow
+        yield* Fiber.interrupt(waiting)
+      }
+      expect(userWaiting()).toBe(false)
     }).pipe(Effect.provide(api.layer))
   })
 
