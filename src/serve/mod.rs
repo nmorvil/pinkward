@@ -363,8 +363,7 @@ mod demo_tests {
 
         let health = http.get(format!("{url}/api/health")).send().await.unwrap();
         assert_eq!(health.status(), 200);
-        let body: serde_json::Value =
-            serde_json::from_str(&health.text().await.unwrap()).unwrap();
+        let body: serde_json::Value = serde_json::from_str(&health.text().await.unwrap()).unwrap();
         assert_eq!(body["status"], "ok");
         assert_eq!(body["mode"], "demo");
         assert_eq!(body["ok"], true);
