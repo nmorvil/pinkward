@@ -158,7 +158,7 @@ const CompareScreen = (h: Html.H<Msg>, o: {
       children: [
         shown === 0
           ? EmptyState(h, { icon: "compare", title: t("compare.none.title"), text: t("compare.none.text") })
-          : CompareRows(h, { label: t("compare.metrics"), a: nameA, b: nameB, gap: t("compare.gap"), groups }),
+          : CompareRows(h, { label: t("compare.metrics"), a: pa.name, b: pb.name, gap: t("compare.gap"), groups }),
         Button(h, { label: o.showAll ? t("compare.showBig") : t("compare.showAll") }).on(
           "click",
           Msg.ToggledAllMetrics()
