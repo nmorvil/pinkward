@@ -10,7 +10,8 @@ available while a pass computes.
 mkdir -p secrets
 # Recommended: a file, so the key can be replaced without a restart (see below).
 printf '%s\n' 'RGAPI-...' > secrets/riot_api_key
-docker compose up -d --build
+docker compose pull            # the published image, ghcr.io/nmorvil/pinkward (one per release, and latest)
+docker compose up -d
 ```
 
 Open <http://localhost:8080> (change the published port with `PINKWARD_PORT=8090`). Data lives in the named
@@ -20,10 +21,11 @@ The image is a small runtime (`debian:bookworm-slim`) with the release binary, t
 `/app/web/dist`, and the default `transforms/`, `metrics/`, `ratings/`, `i18n/` and `pinkward.toml`. `docker-compose.yml`
 mounts your fork's copies of those five paths over the image, so a club can change metrics, ratings, transforms
 or configuration and only restart the service (`docker compose restart pinkward`); the next pass rebuilds the
-tables. To rebuild the image yourself (it compiles DuckDB, the first build is long):
+tables. A fork that changed the Rust code or the front end builds its own image (it compiles DuckDB, the first build
+is long); set `PINKWARD_IMAGE=pinkward:local` in `.env` to keep it apart from the published one:
 
 ```sh
-docker compose build pinkward
+docker compose up -d --build
 # or on a build machine:
 docker --context <remote> build -t pinkward:local .
 ```
@@ -48,6 +50,7 @@ All environment variables read by Pinkward, Docker Compose, the front-end dev se
 | `PINKWARD_NOW` | unset (current time) | Epoch microseconds used as "now" by the transform pass (periods, metrics, ratings), to compare two passes run at different times. |
 | `PINKWARD_TRACE` | unset | When set (e.g. `1`), prints transform timing and memory traces to stdout. |
 | `RUST_LOG` | `info` | Tracing filter (EnvFilter syntax). |
+| `PINKWARD_IMAGE` | `ghcr.io/nmorvil/pinkward:latest` | The image `docker-compose.yml` pulls, or tags when it builds. |
 | `PINKWARD_PORT` | `8080` | Host port published by `docker-compose.yml` (the container listens on 8080). |
 | `PINKWARD_API` | `http://127.0.0.1:8080` | Target of the `/api` proxy in `cd web && npm run dev`. |
 | `CARGO_BUILD_JOBS` | Cargo default | Parallel compilation jobs; lower it on machines with little memory (DuckDB is C++). |
@@ -180,9 +183,12 @@ The `_forgotten` table is the permanent list; keep the data volume across update
 
 ```sh
 git pull
-docker compose build pinkward
+docker compose pull            # or `docker compose build` for a fork that builds its own image
 docker compose up -d
 ```
+
+A release (`vX.Y.Z` tag) publishes `ghcr.io/nmorvil/pinkward:X.Y.Z`, `:X.Y` and `:latest`; to stay on one version,
+set `PINKWARD_IMAGE=ghcr.io/nmorvil/pinkward:X.Y.Z`. What changed: [`CHANGELOG.md`](../CHANGELOG.md).
 
 The named volume (raw Parquet lots and the database) is kept. Back it up before an update if it matters:
 `docker run --rm -v pinkward-data:/data -v "$PWD":/backup alpine tar czf /backup/pinkward-data.tgz -C /data .`

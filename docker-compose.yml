@@ -4,7 +4,9 @@ services:
       context: .
       args:
         CARGO_BUILD_JOBS: 6
-    image: pinkward:local
+    # `docker compose pull` gets the published image; `docker compose up --build` builds this folder instead (a fork
+    # that changed the Rust or the front end), under the same name unless PINKWARD_IMAGE says otherwise.
+    image: ${PINKWARD_IMAGE:-ghcr.io/nmorvil/pinkward:latest}
     command: ["run"]
     # The API and the front are served by the same process as the collection loop: DuckDB allows one process per
     # data directory, and `run` already starts the HTTP server next to the collect/transform loop.
