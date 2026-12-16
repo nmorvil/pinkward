@@ -1,36 +1,24 @@
-//! FNV-1a, the hash of every fingerprint kept in the database (model and metric signatures, ratings)
-//! and of the collection state. `std`'s hasher may change from one Rust release to the next, and a
-//! changed hash would rebuild every model and rewrite every table once.
+//! The hashes kept in the database. They must not change from one build to the next: a changed fingerprint rebuilds
+//! every model and rewrites every table once (hours, and twice the disk, at a million games).
+//!
+//! - `hash_of` / `hex`: the fingerprints of models, metrics and ratings, over what `Hash` writes. SipHash-1-3 with
+//!   zero keys, from the `siphasher` crate: the algorithm of std's `DefaultHasher` today, which std does not promise
+//!   to keep, so the fingerprints written by earlier versions still match.
+//! - `bytes`: FNV-1a of raw bytes, for the version of the SQL macros (`keys.rs`).
 
+use siphasher::sip::SipHasher13;
 use std::hash::{Hash, Hasher};
-
-const OFFSET: u64 = 0xcbf29ce484222325;
-const PRIME: u64 = 0x100000001b3;
-
-fn step(h: u64, b: u8) -> u64 {
-    (h ^ b as u64).wrapping_mul(PRIME)
-}
 
 /// FNV-1a of these bytes.
 pub fn bytes(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(OFFSET, |h, &b| step(h, b))
+    bytes.iter().fold(0xcbf29ce484222325, |h, &b| {
+        (h ^ b as u64).wrapping_mul(0x100000001b3)
+    })
 }
 
-struct Fnv(u64);
-
-impl Hasher for Fnv {
-    fn write(&mut self, bytes: &[u8]) {
-        self.0 = bytes.iter().fold(self.0, |h, &b| step(h, b));
-    }
-
-    fn finish(&self) -> u64 {
-        self.0
-    }
-}
-
-/// FNV-1a over the bytes `Hash` writes: the same in every build.
+/// SipHash-1-3 (zero keys) of what `Hash` writes: the same in every build.
 pub fn hash_of<T: Hash>(v: T) -> u64 {
-    let mut h = Fnv(OFFSET);
+    let mut h = SipHasher13::new();
     v.hash(&mut h);
     h.finish()
 }
@@ -48,7 +36,19 @@ mod tests {
     fn fnv_1a_vectors() {
         assert_eq!(bytes(b""), 0xcbf29ce484222325);
         assert_eq!(bytes(b"a"), 0xaf63dc4c8601ec8c);
-        assert_eq!(hash_of("a"), bytes(b"a\xff"));
-        assert_eq!(hex("a"), format!("{:016x}", hash_of("a")));
+    }
+
+    #[test]
+    fn fingerprints_written_by_earlier_versions_still_match() {
+        // Earlier versions hashed with std's DefaultHasher: a database they filled must not be rebuilt.
+        #[allow(deprecated)]
+        let std = |v: &(&str, u32)| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            v.hash(&mut h);
+            h.finish()
+        };
+        let v = ("SELECT 1", 7u32);
+        assert_eq!(hash_of(v), std(&v));
+        assert_eq!(hex("pinkward"), "341ee00b117f046c");
     }
 }
