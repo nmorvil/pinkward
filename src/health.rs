@@ -205,6 +205,7 @@ pub fn report() -> Value {
         json!({
             "ok": problems.is_empty(),
             "problems": problems,
+            "version": env!("CARGO_PKG_VERSION"),
             "started_at": at(&s.started),
             "collect": collect,
             "transform": transform,
