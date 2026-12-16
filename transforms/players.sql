@@ -4,8 +4,10 @@
 WITH tracked AS (
     SELECT puuid FROM riot_accounts UNION SELECT puuid FROM riot_league
 ),
+-- An account is fetched again when its player is resolved again: its latest Riot ID only.
 accounts AS (
     SELECT puuid, gameName || '#' || tagLine AS riot_id FROM riot_accounts
+    QUALIFY row_number() OVER (PARTITION BY puuid ORDER BY collected_at DESC) = 1
 ),
 games AS (
     SELECT p.*, m.game_start

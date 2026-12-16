@@ -552,3 +552,29 @@ fn serve_queries_without_tables_return_empty() {
     assert_eq!(serve::metric_catalog(&conn).unwrap(), serde_json::json!([]));
     assert!(serve::player_detail(&conn, "x").unwrap().is_none());
 }
+
+/// A tracked player resolved twice (two lots of `riot_accounts`, a Riot ID changed in between) is one player.
+#[test]
+fn an_account_fetched_twice_is_one_player() {
+    let base = std::env::temp_dir().join(format!("pinkward-account-twice-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let account = [("account", "puuid-1", "account-puuid-1.json")];
+    write_lot(
+        &base,
+        "2026-12-13",
+        "lot-1.parquet",
+        &[("match", "EUW1_1", "match-EUW1_1.json"), account[0]],
+    );
+    write_lot(&base, "2026-12-14", "lot-2.parquet", &account);
+    let db = memory_db();
+    pass_ok(&test_cfg(&base), &db);
+    assert_eq!(
+        scalar_f64(
+            &db,
+            "SELECT count(*)::DOUBLE FROM players WHERE puuid = 'puuid-1'"
+        ),
+        1.0
+    );
+    std::fs::remove_dir_all(&base).ok();
+}
