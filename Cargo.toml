@@ -1,0 +1,33 @@
+[package]
+name = "pinkward"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "AGPL-3.0-only"
+description = "Open source scouting lab for League of Legends SoloQ"
+repository = "https://github.com/nmorvil/pinkward"
+homepage = "https://pinkward.gulli.ovh"
+readme = "README.md"
+keywords = ["league-of-legends", "scouting", "analytics", "duckdb", "parquet"]
+categories = ["command-line-utilities", "database", "science", "visualization"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+siphasher = "1"
+toml = "0.8"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+duckdb = { version = "1", features = ["bundled", "json", "parquet"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+axum = "0.8"
+tower-http = { version = "0.6", features = ["fs", "compression-gzip", "compression-zstd", "compression-br"] }
+notify = "6"
+futures = "0.3"
+libc = "0.2"
+arrow = { version = "60.2", default-features = false }
+parquet = { version = "60.2", default-features = false, features = ["arrow", "zstd"] }

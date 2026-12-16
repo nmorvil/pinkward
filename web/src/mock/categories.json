@@ -1,0 +1,34 @@
+[
+  {
+    "id": "lane",
+    "label": "Lane"
+  },
+  {
+    "id": "combat",
+    "label": "Combat"
+  },
+  {
+    "id": "survival",
+    "label": "Survival"
+  },
+  {
+    "id": "objectives",
+    "label": "Objectives"
+  },
+  {
+    "id": "vision",
+    "label": "Vision"
+  },
+  {
+    "id": "economy",
+    "label": "Economy"
+  },
+  {
+    "id": "profile",
+    "label": "Profile"
+  },
+  {
+    "id": "impact",
+    "label": "Impact"
+  }
+]

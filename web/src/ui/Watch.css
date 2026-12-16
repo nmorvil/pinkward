@@ -1,0 +1,19 @@
+.ui-star {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: var(--control-sm); height: var(--control-sm); border-radius: var(--r-sm);
+  color: var(--ink-3);
+  transition: color var(--t-fast), background var(--t-fast), opacity var(--t-fast);
+}
+.ui-star:hover { background: var(--hover); color: var(--ink); }
+.ui-star.on { color: var(--ink); }
+.ui-star.on .ui-icon { fill: currentColor; }
+/* In a row: an unwatched star waits for the row to be hovered (a touch screen has no hover: always shown, faint). */
+@media (pointer: fine) {
+  .ui-star.quiet:not(.on) { opacity: 0; }
+  .ui-dt-row:hover .ui-star.quiet, .ui-dt-row.active .ui-star.quiet, .ui-star.quiet:focus-visible { opacity: 1; }
+}
+
+.ui-delta { display: inline-flex; align-items: center; gap: 2px; font-size: var(--text-sm); color: var(--ink-3); white-space: nowrap; }
+.ui-delta.up { color: var(--win); }
+.ui-delta.down { color: var(--loss); }
+.ui-delta-label { color: var(--ink-2); margin-right: var(--s1); }

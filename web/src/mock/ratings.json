@@ -1,0 +1,91 @@
+[
+ {
+  "rating": "laning",
+  "label": "Laning",
+  "description": "Lane phase only: leads at 15:00, CS and early deaths",
+  "weights": {
+   "common": {
+    "gold_diff_15": 3,
+    "lane_cs_diff_15": 2,
+    "lane_xp_diff_15": 2,
+    "lane_ka_diff_15": 1,
+    "surv_deaths_per_min_early": 1
+   },
+   "roles": {
+    "UTILITY": {
+     "lane_xp_diff_15": 2,
+     "lane_ka_diff_15": 2,
+     "surv_deaths_per_min_early": 2
+    }
+   }
+  }
+ },
+ {
+  "rating": "overall",
+  "label": "Pinkward rating",
+  "description": "Weighted mean of the role's key percentiles, 0-100 (50 = average of the role)",
+  "weights": {
+   "common": {
+    "wp_wpa_per_min": 3,
+    "gold_diff_15": 2,
+    "kill_participation": 1.5,
+    "surv_deaths": 1,
+    "fight_teamfight_win_rate": 1
+   },
+   "roles": {
+    "TOP": {
+     "wp_wpa_per_min": 3,
+     "gold_diff_15": 2,
+     "kill_participation": 1.5,
+     "surv_deaths": 1,
+     "fight_teamfight_win_rate": 1,
+     "lane_cs_diff_15": 1,
+     "lane_xp_diff_15": 1,
+     "fight_damage_per_min": 1,
+     "obj_turret_damage_per_min": 1
+    },
+    "JUNGLE": {
+     "wp_wpa_per_min": 3,
+     "gold_diff_15": 2,
+     "kill_participation": 1,
+     "surv_deaths": 1,
+     "fight_teamfight_win_rate": 1,
+     "obj_presence": 2,
+     "obj_dragon_presence": 1,
+     "fight_kp_early": 1,
+     "lane_ka_diff_15": 1
+    },
+    "MIDDLE": {
+     "wp_wpa_per_min": 3,
+     "gold_diff_15": 2,
+     "kill_participation": 2,
+     "surv_deaths": 1,
+     "fight_teamfight_win_rate": 1,
+     "lane_cs_diff_15": 1,
+     "lane_xp_diff_15": 1,
+     "fight_damage_per_min": 1.5
+    },
+    "BOTTOM": {
+     "wp_wpa_per_min": 3,
+     "gold_diff_15": 2,
+     "kill_participation": 1.5,
+     "surv_deaths": 1,
+     "fight_teamfight_win_rate": 1,
+     "lane_cs_diff_15": 1,
+     "fight_damage_per_min": 2,
+     "fight_damage_share": 1,
+     "fight_teamfight_survival": 1
+    },
+    "UTILITY": {
+     "wp_wpa_per_min": 3,
+     "kill_participation": 3,
+     "surv_deaths": 0.5,
+     "fight_teamfight_win_rate": 1,
+     "vis_wards_per_min": 2,
+     "vis_control_wards": 1,
+     "vis_wards_killed_per_min": 1
+    }
+   }
+  }
+ }
+]

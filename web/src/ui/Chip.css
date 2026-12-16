@@ -1,0 +1,49 @@
+.ui-chip {
+  display: inline-flex; align-items: stretch; height: var(--control-sm);
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface-2);
+  font-size: var(--text-sm); overflow: hidden;
+}
+.ui-chip-body { display: inline-flex; align-items: center; gap: var(--s1); padding: 0 var(--s2); transition: background var(--t-fast); }
+.ui-chip-body:hover, .ui-chip-x:hover { background: var(--active); }
+.ui-chip-name { color: var(--ink-2); }
+.ui-chip-name::after { content: " :"; }
+.ui-chip-value { font-weight: var(--w-medium); color: var(--ink); }
+.ui-chip-x { display: grid; place-items: center; width: 22px; color: var(--ink-3); border-left: 1px solid var(--line); transition: background var(--t-fast), color var(--t-fast); }
+.ui-chip-x:hover { color: var(--ink); }
+.ui-chip :focus-visible { outline-offset: -2px; }
+/* An editable chip: the body opens a panel (`EditableChip`). */
+.ui-chip-edit { display: inline-flex; align-items: stretch; }
+.ui-chip-edit .ui-chip-body svg { color: var(--ink-3); }
+.ui-chip-pop { min-width: 240px; max-width: calc(100vw - 16px); padding: var(--s3); }
+.ui-chip-pop-body { display: flex; flex-direction: column; gap: var(--s3); }
+
+/* The page's filter bar: sticky under the title, controls in slot order, active chips below. */
+.ui-filterbar {
+  position: sticky; top: calc(-1 * var(--page-top, 0px)); z-index: var(--z-sticky);
+  display: flex; flex-direction: column; gap: var(--s2); min-width: 0;
+  margin-inline: calc(-1 * var(--page-x, 0px)); padding: var(--s2) var(--page-x, 0px);
+  background: var(--bg); border-block: 1px solid var(--line); color: var(--ink-3);
+}
+.ui-filterbar.static { position: static; margin-inline: 0; padding-inline: 0; }
+.ui-fb-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
+.ui-fb-controls .ui-select-trigger { max-width: 220px; }
+.ui-fb-view { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; margin-left: auto; }
+.ui-fb-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; min-height: var(--control-sm); }
+.ui-fb-chips > .ui-icon { flex: none; }
+.ui-filterbar-clear { color: var(--ink-3); font-size: var(--text-sm); padding: 0 var(--s1); height: var(--control-sm); border-radius: var(--r-sm); white-space: nowrap; }
+.ui-filterbar-clear:hover { color: var(--ink); background: var(--hover); }
+
+@media (pointer: coarse) {
+  .ui-chip { height: calc(var(--control-sm) + 2px); }
+  .ui-chip-x { width: var(--control-md); }
+}
+/* Phone: the controls scroll on one row; the active chips wrap, so that every one stays readable. */
+@media (max-width: 600px) {
+  .ui-fb-controls { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .ui-fb-controls > * { flex: none; }
+  .ui-fb-chips { gap: var(--s1); }
+  .ui-chip { font-size: var(--text-xs); }
+  .ui-chip-body { padding: 0 var(--s1); }
+  .ui-fb-view { margin-left: 0; }
+  .ui-fb-controls .ui-select-trigger { max-width: none; }
+}

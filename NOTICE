@@ -1,0 +1,45 @@
+# Third-party notices
+
+Pinkward is licensed under the [GNU AGPL-3.0](LICENSE). This file lists third-party material shipped in this
+repository or in its built front end, with its origin and license.
+
+## Effect UI (vendored)
+
+- `web/vendor/effect-ui-87a704b.tgz`: `@effect/ui`, upstream commit
+  [`87a704b`](https://github.com/Effect-TS/ui/commit/87a704b).
+- `web/vendor/effect-ui-kit-87a704b.tgz`: `@effect/ui-kit`, same commit.
+- Origin: [Effect-TS/ui](https://github.com/Effect-TS/ui), snapshots from pkg.pr.new (see `web/vendor/README.md`).
+- License: MIT, Copyright (c) 2023 Effectful Technologies Inc. The full license text is `package/LICENSE` inside
+  each archive.
+
+## Fonts
+
+- Inter Variable and Geist Mono Variable, loaded through `@fontsource-variable/inter` and
+  `@fontsource-variable/geist-mono` (see `web/package.json`) and bundled into the built interface.
+- Origin: [Inter](https://github.com/rsms/inter) and [Geist Mono](https://github.com/vercel/geist-font), via
+  [Fontsource](https://fontsource.org/).
+- License: SIL Open Font License 1.1 (OFL-1.1); each package ships its `LICENSE` file.
+
+## Riot Games assets and data
+
+- Ranked mini-crests (`web/src/ui/rankCrests.ts`), role icons (`web/src/ui/Lol.ts`) and rank emblems
+  (`web/public/ranks/*.webp`) are Riot Games artwork sourced from
+  [CommunityDragon](https://communitydragon.org/) and inlined or reduced locally; the emblems are cropped and
+  reduced to 160 px WebP.
+- The Summoner's Rift map image (`web/public/map/map11.webp`) is Riot Games artwork shipped locally for the map
+  chart.
+- Champion icons are loaded from [CommunityDragon](https://raw.communitydragon.org/) at runtime by
+  `web/src/ui/Lol.ts` and `web/src/data/api.ts`.
+- Item data is fetched from [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) during collection
+  (`pinkward items`, `pinkward collect`) and stored in the lab's database; it is not tracked in this repository.
+- The bundled mock snapshot (`web/src/mock/`) holds API responses recorded from a Pinkward instance computed from
+  Riot match data (see `scripts/mock-snapshot.py`).
+- Riot Games, League of Legends and associated properties are trademarks or registered trademarks of Riot Games,
+  Inc. These assets are used under Riot's fan-project terms; Pinkward is not affiliated with or endorsed by Riot
+  Games.
+
+Pinkward isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+
+## Other dependencies
+
+Rust crates and npm packages are listed in `Cargo.lock` and `web/package-lock.json`; each carries its own license.

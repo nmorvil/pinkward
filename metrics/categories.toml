@@ -1,0 +1,35 @@
+# The categories of the metrics, in display order: a metric's `-- category:` is one of these ids. They group the
+# metrics in the interface (the scouting table's tabs, the player sheet, the comparison). Add one here to use it in a
+# metric; translate its label in `i18n/<language>.toml`.
+
+[[category]]
+id = "lane"
+label = "Lane"
+
+[[category]]
+id = "combat"
+label = "Combat"
+
+[[category]]
+id = "survival"
+label = "Survival"
+
+[[category]]
+id = "objectives"
+label = "Objectives"
+
+[[category]]
+id = "vision"
+label = "Vision"
+
+[[category]]
+id = "economy"
+label = "Economy"
+
+[[category]]
+id = "profile"
+label = "Profile"
+
+[[category]]
+id = "impact"
+label = "Impact"

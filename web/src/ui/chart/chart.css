@@ -1,0 +1,92 @@
+/* The chart primitives' styles: everything comes from the tokens (`design/tokens.css`). */
+.ui-chart { position: relative; margin: 0; max-width: 100%; container-type: inline-size; }
+.ui-chart-plot { position: relative; }
+.ui-chart-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.ui-chart-caption { margin-top: var(--s2); color: var(--ink-3); font-size: var(--text-sm); text-align: center; }
+.ui-chart.scroll { overflow-x: auto; scrollbar-width: thin; }
+
+/* Text: the size is in drawing units and follows the small-screen zoom. */
+.ui-txt { fill: var(--ink-2); font-size: calc(var(--chart-text) * var(--chart-zoom)); font-family: var(--font); }
+.ui-txt.strong { fill: var(--ink); font-weight: var(--w-medium); }
+.ui-txt.tone-0, .ui-txt.tone-1, .ui-txt.tone-2, .ui-txt.tone-3, .ui-txt.tone-4, .ui-txt.tone-none { fill: var(--c); }
+.ui-txt.mono, .ui-txt.tick, .ui-txt.label { fill: var(--ink-2); }
+.ui-txt.value { font-family: var(--mono); }
+.ui-txt.tick, .ui-txt.note { fill: var(--ink-3); font-size: calc(var(--chart-text-sm) * var(--chart-zoom)); }
+.ui-txt.small { font-size: calc(var(--chart-text-sm) * var(--chart-zoom)); }
+.ui-txt.faint { fill: var(--ink-3); }
+.ui-txt.value { fill: var(--ink); font-weight: var(--w-semi); }
+.ui-txt.letter { fill: var(--bg); font-size: calc(var(--chart-text-sm) * var(--chart-zoom)); font-weight: var(--w-semi); pointer-events: none; }
+.ui-txt.on-tone { fill: var(--c-ink); }
+.ui-txt.family { fill: var(--ink-2); font-size: calc(var(--chart-text-sm) * var(--chart-zoom)); font-weight: var(--w-medium); text-transform: uppercase; letter-spacing: 0.08em; }
+
+/* Strokes. */
+.ui-seg-mark { stroke-linecap: round; }
+.ui-seg-mark.grid { stroke: var(--line); stroke-width: var(--chart-stroke-thin); }
+.ui-seg-mark.axis { stroke: var(--line-strong); stroke-width: var(--chart-stroke-thin); }
+.ui-seg-mark.spoke { stroke: var(--line); stroke-width: var(--chart-stroke-thin); }
+.ui-seg-mark.dashed { stroke: var(--ink-2); stroke-width: var(--chart-stroke-thin); stroke-dasharray: 4 3; }
+.ui-seg-mark.leader { stroke: var(--mark-muted); stroke-width: var(--chart-stroke-thin); }
+.ui-seg-mark.sep { stroke: var(--ink-2); stroke-width: var(--chart-stroke-bold); }
+.ui-seg-mark.gap { stroke: var(--bg); stroke-width: calc(var(--chart-stroke-bold) * 3); }
+.ui-ring { fill: none; stroke: var(--line); stroke-width: var(--chart-stroke-thin); }
+.ui-ring.outer { stroke: var(--line-strong); }
+.ui-ring.dotted { stroke: var(--line-strong); stroke-dasharray: 2 4; opacity: 0.7; }
+
+/* Marks. */
+.ui-dot { fill: var(--c, var(--mark-muted)); opacity: 0.85; transition: opacity var(--t-fast); }
+.ui-dot.muted { fill: var(--mark-muted); opacity: 0.75; }
+.ui-dot.hi { fill: var(--ink); opacity: 1; stroke: var(--bg); stroke-width: var(--chart-stroke-bold); }
+.ui-dot.me { fill: var(--c, var(--ink)); opacity: 1; stroke: var(--bg); stroke-width: var(--chart-stroke-bold); }
+.ui-dot.me.tone-0, .ui-dot.me.tone-1, .ui-dot.me.tone-2, .ui-dot.me.tone-3, .ui-dot.me.tone-4 { fill: var(--c); }
+.ui-dot.on, .ui-dot:hover { opacity: 1; stroke: var(--ink); stroke-width: var(--chart-stroke); }
+.ui-hit { fill: transparent; }
+.ui-bar { fill: var(--c, var(--mark-muted)); rx: var(--chart-gap); }
+.ui-bar.track { fill: var(--surface-1); }
+.ui-bar.muted { fill: var(--line-strong); }
+.ui-bar.hi { fill: var(--ink); }
+.ui-bar.on { stroke: var(--ink); stroke-width: var(--chart-stroke); }
+.ui-shape { fill: var(--c, var(--mark-muted)); stroke: var(--bg); stroke-width: var(--chart-gap); }
+.ui-shape.track { fill: var(--surface-1); }
+.ui-shape.on { stroke: var(--ink); stroke-width: var(--chart-stroke); }
+.ui-poly { fill: none; stroke-linejoin: round; }
+.ui-poly.me { fill: var(--chart-poly-fill); stroke: var(--ink); stroke-width: var(--chart-stroke); }
+.ui-poly.cmp { stroke: var(--ink-2); stroke-width: var(--chart-stroke-thin); stroke-dasharray: 4 3; }
+.ui-line { fill: none; stroke: var(--ink-2); stroke-width: var(--chart-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.ui-area { fill: var(--chart-area-fill); stroke: none; }
+.ui-chart-svg g:focus-visible { outline: none; }
+
+/* Tooltip. */
+.ui-chart-tip {
+  position: absolute; z-index: 5; transform: translate(-50%, calc(-100% - 12px)); pointer-events: none;
+  display: flex; flex-direction: column; gap: 2px; padding: var(--s1) var(--s2); white-space: nowrap; font-size: var(--text-sm);
+}
+.ui-chart-tip .mono { color: var(--ink); }
+.ui-chart-tip-pct { color: var(--c, var(--ink-3)); font-family: var(--mono); font-weight: var(--w-semi); }
+
+/* Legend: the key is a stroke (solid, dashed) or a point, in HTML as in a card's SVG. */
+.ui-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s4); margin-top: var(--s2); color: var(--ink-2); font-size: var(--text-sm); }
+.ui-legend span { display: inline-flex; align-items: center; gap: var(--s2); }
+.ui-key { display: inline-block; width: var(--s4); height: 0; border-top: var(--chart-stroke-bold) solid var(--ink); }
+.ui-key.dashed { border-top-style: dashed; border-top-color: var(--ink-2); }
+.ui-key.dot { width: var(--s2); height: var(--s2); border: 0; border-radius: 50%; background: var(--mark-muted); }
+line.ui-key { stroke: var(--ink); stroke-width: var(--chart-stroke-bold); stroke-linecap: round; border: 0; }
+line.ui-key.dashed { stroke: var(--ink-2); stroke-dasharray: 8 7; }
+
+@media (max-width: 600px) {
+  .ui-chart.scroll .ui-chart-plot { min-width: var(--chart-scroll-min); }
+  .ui-chart.scroll { --chart-zoom: 1; }
+}
+
+/* Champion mark (`ChampionMark`). */
+.ui-mark-champion .bg { fill: var(--surface-3); rx: var(--chart-gap); }
+.ui-mark-champion .ring { fill: none; stroke: var(--bg); rx: var(--chart-gap); }
+.ui-mark-champion.muted { opacity: 0.8; }
+.ui-mark-champion.hi .ring, .ui-mark-champion.on .ring { stroke: var(--ink); stroke-width: var(--chart-stroke-bold); }
+
+/* A pizza drawn in a narrow box (a column, not the page) scales its 860 px drawing down: the text grows back. */
+@container (max-width: 760px) { .ui-chart-svg.pizza { --chart-zoom: 1.5; } }
+/* On a phone the labels would be unreadable: the slices keep their number and family, a tap gives the metric. */
+@container (max-width: 480px) {
+  .ui-chart-svg.pizza { --chart-zoom: 2.3; }
+  .ui-chart-svg.pizza .ui-txt.strong, .ui-chart-svg.pizza .ui-txt.note { display: none; }
+}

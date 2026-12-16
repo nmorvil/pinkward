@@ -1,0 +1,17 @@
+/.git
+/target
+/data
+/data-bench
+/secrets
+/.env*
+/pinkward-bench.toml
+/AGENTS.local.md
+web/node_modules
+web/dist
+web/dist-kit
+web/captures
+**/*.tsbuildinfo
+/docs
+/scripts
+/tests
+/**/*.tmp

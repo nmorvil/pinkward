@@ -1,0 +1,9 @@
+/target
+/data
+.env
+.env.*
+!.env.example
+/secrets/
+/data-bench
+/pinkward-bench.toml
+AGENTS.local.md

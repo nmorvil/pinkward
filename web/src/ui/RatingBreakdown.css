@@ -1,0 +1,7 @@
+.ui-rbreak { display: flex; flex-direction: column; gap: var(--s1); font-size: var(--text-sm); }
+.ui-rbreak-title { margin: 0; font-weight: var(--w-medium); font-size: var(--text-md); }
+.ui-rbreak-text { margin: 0 0 var(--s2); color: var(--ink-3); font-size: var(--text-xs); white-space: normal; }
+.ui-rbreak-head, .ui-rbreak-row { display: grid; grid-template-columns: minmax(0, 1fr) 4ch 9ch; align-items: center; gap: var(--s3); }
+.ui-rbreak-head > :not(:first-child) { text-align: right; }
+.ui-rbreak-label { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-rbreak-weight { color: var(--ink-3); text-align: right; }

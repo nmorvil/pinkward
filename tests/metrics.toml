@@ -1,0 +1,59 @@
+# Expected averages of the metrics pipeline on `tests/fixtures` (3 fake matches, 2 timelines), for `puuid-1`
+# (TOP in every game). `avg` is the average over the player's non-remake games, as stored in `metric_player`.
+# Add a `[[expect]]` for every metric your lab adds or changes: `cargo test` checks them on the fixtures.
+
+[[expect]]
+metric = "gold_diff_15"
+player = "puuid-1"
+role = "TOP"
+avg = -1125.0
+why = "-750 then -1500 gold against the opposing top, averaged over two games"
+
+[[expect]]
+metric = "cs_per_min_10"
+player = "puuid-1"
+role = "TOP"
+avg = 8.0
+why = "80 CS (60 lane + 20 jungle) at 10:00, divided by 10"
+
+[[expect]]
+metric = "kill_participation"
+player = "puuid-1"
+role = "TOP"
+avg = 0.2
+why = "1 kill + 2 assists out of the team's 15 kills"
+
+[[expect]]
+metric = "surv_deaths"
+player = "puuid-1"
+role = "TOP"
+avg = 2.0
+why = "the fixture gives every player 2 deaths"
+
+[[expect]]
+metric = "eco_gold_share"
+player = "puuid-1"
+role = "TOP"
+avg = 0.1956989247311828
+why = "9100 gold out of the team's 46500"
+
+[[expect]]
+metric = "kill_damage_share"
+player = "puuid-1"
+role = "TOP"
+avg = 0.0
+why = "the fixture timelines have no kill events, so no damage in kill events"
+
+[[expect]]
+metric = "kill_damage_per_min"
+player = "puuid-1"
+role = "TOP"
+avg = 0.0
+why = "the fixture timelines have no kill events, so no damage in kill events"
+
+[[expect]]
+metric = "kill_damage_participation"
+player = "puuid-1"
+role = "TOP"
+avg = 0.0
+why = "the fixture timelines have no kill events, so the player dealt no damage in the team's kills"

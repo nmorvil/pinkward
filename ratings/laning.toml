@@ -1,0 +1,17 @@
+label = "Laning"
+description = "Lane phase only: leads at 15:00, CS and early deaths"
+
+# A second, shorter rating: every file in ratings/ is one rating, listed by /api/ratings.
+
+[weights]
+gold_diff_15 = 3
+lane_cs_diff_15 = 2
+lane_xp_diff_15 = 2
+lane_ka_diff_15 = 1
+surv_deaths_per_min_early = 1
+
+[weights.UTILITY]
+gold_diff_15 = 0          # supports: no CS or gold to speak of
+lane_cs_diff_15 = 0
+lane_ka_diff_15 = 2
+surv_deaths_per_min_early = 2

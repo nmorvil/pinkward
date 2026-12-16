@@ -1,0 +1,213 @@
+/* All the design values. A component never hardcodes a color or a size. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces and borders */
+  --bg: #08090a;
+  --surface-1: #0f1011;
+  --surface-2: #151617;
+  --surface-3: #1b1c1e;
+  --line: #1f2023;
+  --line-strong: #2a2b2f;
+  --line-hover: #3a3b40;
+  --hover: rgb(255 255 255 / 0.04);
+  --active: rgb(255 255 255 / 0.07);
+  --scrim: rgb(0 0 0 / 0.6);
+  --selection: rgb(255 255 255 / 0.2);
+  --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.5);
+
+  /* Text */
+  --ink: #f7f8f8;
+  --ink-2: #8a8f98;
+  /* Muted text: 4.98:1 on --surface-3 (WCAG AA). */
+  --ink-3: #868b93;
+  --ink-hover: rgb(247 248 248 / 0.86);
+  --ink-active: rgb(247 248 248 / 0.72);
+  /* Decorative chart marks and strokes only, never text. */
+  --mark-muted: #62666d;
+  --on-primary: #08090a;
+  --kbd-on-primary: rgb(8 9 10 / 0.08);
+  --kbd-on-primary-border: rgb(8 9 10 / 0.2);
+
+  /* Focus: a thin, low-opacity white ring */
+  --focus: rgb(255 255 255 / 0.5);
+  --focus-border: rgb(255 255 255 / 0.4);
+  --focus-border-soft: rgb(255 255 255 / 0.35);
+  --ring: 0 0 0 3px rgb(255 255 255 / 0.12);
+
+  /* Percentile scale: the only color in the interface (the scale will be tuned) */
+  --pct-0: #eb5757;
+  --pct-1: #f2994a;
+  --pct-2: #8a8f98;
+  --pct-3: #4cb782;
+  --pct-4: #5e9eff;
+  /* Text on a colored slice: black here, as the 5 tones are light; to tune with the scale. */
+  --pct-0-ink: #08090a;
+  --pct-1-ink: #08090a;
+  --pct-2-ink: #08090a;
+  --pct-3-ink: #08090a;
+  --pct-4-ink: #08090a;
+  /* A metric with no good side (`direction: none`): its percentile is a position, not a grade. */
+  --pct-none: #aeb2b9;
+  --pct-none-ink: #08090a;
+  /* Sequential ramp for densities: white at rising opacity (the only colour is the percentile's). */
+  --density-1: rgb(255 255 255 / 0.14);
+  --density-2: rgb(255 255 255 / 0.3);
+  --density-3: rgb(255 255 255 / 0.5);
+  --density-4: rgb(255 255 255 / 0.72);
+  --density-5: rgb(255 255 255 / 0.95);
+  --win: #4cb782;
+  --loss: #eb5757;
+  --win-bg: rgb(76 183 130 / 0.14);
+  --loss-bg: rgb(235 87 87 / 0.14);
+  /* Role palette of the Explore point cloud (one colour per role when every role is shown). */
+  --role-top: #5e9eff;
+  --role-jungle: #4cb782;
+  --role-mid: #f2994a;
+  --role-bot: #eb5757;
+  --role-support: #b58cff;
+  --role-unknown: #8a8f98;
+
+  /* Typography */
+  --font: "Inter Variable", Inter, system-ui, sans-serif;
+  --mono: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 20px;
+  --text-2xl: 28px;
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-semi: 600;
+  --leading: 1.45;
+
+  /* 4 px grid, radii */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --r: 6px;
+  --r-sm: 4px;
+  --r-pill: 999px;
+
+  /* Dimensions */
+  --row-h: 32px;
+  --head-h: 32px;
+  /* The data table header: room for a label on three lines. */
+  --dt-head-h: 48px;
+  --control-sm: 24px;
+  --control-md: 28px;
+  --sidebar-w: 240px;
+  --topbar-h: 44px;
+
+  /* Motion: 150 ms at most */
+  --t-fast: 100ms;
+  --t: 150ms;
+  /* Content waiting for a newer answer stays in place, dimmed, but only past this delay: an answer from the cache or
+     a fast server never makes it blink. */
+  --stale-delay: 150ms;
+  --stale-opacity: 0.55;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  --seg-h: 22px;
+  --icon-stroke: 1.6px;
+  --crest-size: 18px;
+  --crest-emblem-min: 48px;
+
+  /* Charts: text sizes (in drawing units), guides, marks. `--chart-zoom` enlarges the text when the
+     drawing is scaled down (phone), so it stays readable. Frame dimensions are in viewBox units. */
+  --chart-text: 12px;
+  --chart-text-sm: 11px;
+  --chart-text-lg: 14px;
+  --chart-zoom: 1;
+  /* Chart overlays: white at low opacity. */
+  --chart-poly-fill: rgb(255 255 255 / 0.1);
+  --chart-area-fill: rgb(255 255 255 / 0.06);
+  --chart-dot-r: 4.5px;
+  --chart-dot-r-hi: 7px;
+  --chart-mark-r: 9px;
+  --chart-stroke: 1.5px;
+  --chart-stroke-thin: 1px;
+  --chart-stroke-bold: 2px;
+  --chart-gap: 2px;
+  --chart-bar-h: 18px;
+  --chart-pad: 28px;
+  --chart-w: 720px;
+  --chart-w-narrow: 560px;
+  --chart-radar-w: 520px;
+  --chart-radar-h: 400px;
+  --chart-radar-r: 130px;
+  --chart-pizza-w: 860px;
+  --chart-pizza-h: 780px;
+  --chart-pizza-r: 235px;
+  --chart-pizza-family: 24px;
+  --chart-pizza-label: 58px;
+  --chart-label-gap: 14px;
+  --chart-scatter-h: 480px;
+  --chart-scatter-r: 8px;
+  --chart-map-size: 560px;
+  --chart-hex-r: 22px;
+  --chart-map-opacity: 0.3;
+  --chart-spark-w: 64px;
+  --chart-spark-h: 20px;
+  --chart-lp-w: 560px;
+  --chart-lp-h: 230px;
+  --chart-bars-w: 560px;
+  --chart-bars-row: 28px;
+  --chart-hist-h: 260px;
+  --chart-scroll-min: 640px;
+  /* Explore's point cloud: plot margins, point sizes, opacity, ring, height. */
+  --chart-plane-h: 540px;
+  --chart-plane-axis-left: 42px;
+  --chart-plane-axis-right: 14px;
+  --chart-plane-axis-top: 12px;
+  --chart-plane-axis-bottom: 32px;
+  --chart-plane-point-size: 2px;
+  --chart-plane-point-size-tracked: 4px;
+  --chart-plane-opacity: 0.55;
+  --chart-plane-ring-size: 9px;
+  --explore-panel-w: 340px;
+
+  /* Share cards: format presets and layout (drawing units). */
+  --card-w: 1080px;
+  --card-h-square: 1080px;
+  --card-h-portrait: 1350px;
+  --card-zoom: 1.3;
+  --card-pad: 56px;
+  --card-banner: 100px;
+  --card-footer: 150px;
+  --pop-w: 340px;
+  --z-sticky: 20;
+  --z-popover: 40;
+  --z-modal: 60;
+  --z-toast: 80;
+}
+
+@media (min-width: 1600px) {
+  :root {
+    --chart-radar-w: 680px;
+    --chart-radar-h: 520px;
+    --chart-radar-r: 170px;
+  }
+}
+
+/* Touch screen: targets of at least 40 px. */
+@media (pointer: coarse) {
+  :root {
+    --row-h: 40px;
+    --head-h: 40px;
+    --control-sm: 40px;
+    --control-md: 40px;
+    --seg-h: 40px;
+  }
+}
+
+/* Phone: chart text grows to stay readable once the drawing is scaled down; the pizza's family labels move out so
+   that their longer words still fit on the arc. */
+@media (max-width: 600px) {
+  :root { --chart-zoom: 1.45; --chart-pizza-family: 96px; }
+}

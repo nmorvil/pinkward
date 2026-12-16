@@ -1,0 +1,33 @@
+services:
+  pinkward:
+    build:
+      context: .
+      args:
+        CARGO_BUILD_JOBS: 6
+    # `docker compose pull` gets the published image; `docker compose up --build` builds this folder instead (a fork
+    # that changed the Rust or the front end), under the same name unless PINKWARD_IMAGE says otherwise.
+    image: ${PINKWARD_IMAGE:-ghcr.io/nmorvil/pinkward:latest}
+    command: ["run"]
+    # The API and the front are served by the same process as the collection loop: DuckDB allows one process per
+    # data directory, and `run` already starts the HTTP server next to the collect/transform loop.
+    # `.env` next to this file is read by Compose for the variables below (RIOT_API_KEY, PINKWARD_PASSWORD, ...).
+    environment:
+      RIOT_API_KEY: ${RIOT_API_KEY:-}
+      RIOT_API_KEY_FILE: ${RIOT_API_KEY_FILE:-/run/secrets/riot_api_key}
+      PINKWARD_PASSWORD: ${PINKWARD_PASSWORD:-}
+    ports:
+      - "${PINKWARD_PORT:-8080}:8080"
+    # The image checks /api/health itself (HEALTHCHECK in the Dockerfile): `docker compose ps` shows it.
+    volumes:
+      - pinkward-data:/app/data
+      - ./secrets:/run/secrets:ro
+      # The fork's own SQL and configuration, editable without rebuilding the image.
+      - ./pinkward.toml:/app/pinkward.toml:ro
+      - ./transforms:/app/transforms:ro
+      - ./metrics:/app/metrics:ro
+      - ./ratings:/app/ratings:ro
+      - ./i18n:/app/i18n:ro
+    restart: unless-stopped
+
+volumes:
+  pinkward-data:

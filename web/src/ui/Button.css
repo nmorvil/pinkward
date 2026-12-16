@@ -1,0 +1,50 @@
+.ui-btn {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+  height: var(--control-md); padding: 0 var(--s3);
+  border: 1px solid transparent; border-radius: var(--r);
+  font-size: var(--text-md); font-weight: var(--w-medium); line-height: 1; white-space: nowrap;
+  user-select: none;
+  transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast), opacity var(--t-fast);
+}
+.ui-btn.sm { height: var(--control-sm); padding: 0 var(--s2); gap: var(--s1); font-size: var(--text-sm); border-radius: var(--r-sm); }
+.ui-btn.block { display: flex; width: 100%; }
+.ui-btn.icon { width: var(--control-md); padding: 0; }
+.ui-btn.icon.sm { width: var(--control-sm); }
+
+.ui-btn.primary { background: var(--ink); color: var(--on-primary); }
+.ui-btn.primary:hover:not(:disabled) { background: var(--ink-hover); }
+.ui-btn.primary:active:not(:disabled) { background: var(--ink-active); }
+
+.ui-btn.secondary { background: var(--surface-2); border-color: var(--line-strong); color: var(--ink); }
+.ui-btn.secondary:hover:not(:disabled) { background: var(--surface-3); }
+.ui-btn.secondary:active:not(:disabled) { background: var(--active); }
+.ui-btn.secondary[aria-pressed="true"] { background: var(--active); border-color: var(--ink-2); }
+
+.ui-btn.ghost { color: var(--ink-2); }
+.ui-btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.ui-btn.ghost:active:not(:disabled), .ui-btn.ghost[aria-pressed="true"] { background: var(--active); color: var(--ink); }
+
+.ui-btn.ui-file { cursor: pointer; }
+.ui-btn.ui-file:focus-within { box-shadow: var(--ring); }
+.ui-btn:disabled, .ui-btn[aria-disabled="true"] { opacity: 0.4; }
+.ui-btn.pending .ui-btn-label, .ui-btn.pending > :not(.ui-spin) { opacity: 0; }
+.ui-btn.pending .ui-spin { position: absolute; inset: 0; margin: auto; }
+.ui-btn.icon.pending .ui-spin { position: static; }
+
+.ui-spin {
+  width: 12px; height: 12px; border-radius: 50%;
+  border: 1.5px solid currentColor; border-right-color: transparent;
+  animation: ui-spin 700ms linear infinite;
+}
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+@media (pointer: coarse) { .ui-btn { min-width: var(--control-md); } }
+
+.ui-kbd {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  background: var(--surface-1); color: var(--ink-2);
+  font: var(--w-medium) 11px / 1 var(--font); letter-spacing: 0;
+}
+.ui-btn.primary .ui-kbd { background: var(--kbd-on-primary); border-color: var(--kbd-on-primary-border); color: var(--on-primary); }

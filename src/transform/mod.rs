@@ -1,0 +1,35 @@
+//! Transform pass: the SQL models in `transforms/` and their incremental state.
+//!
+//! - `model.rs`: model headers (`-- materialized`, `-- unique_key`, `-- threads`),
+//!   SQL references, discovery and dependency order.
+//! - `flat.rs`: flat Parquet lots, their `riot_*` views, database setup and shared helpers.
+//! - `plan.rs`: the pass plan and each model's outcome.
+//! - `state.rs`: pass state, the model book (`_state_*`), masks and key sets.
+//! - `step.rs`: running one model (skip, rebuild, append, arrival chunks).
+//! - `run.rs`: pass entry points and the watch loop.
+//! - `tests.rs`, `tests/incremental.rs`: end-to-end and incremental pass tests.
+
+mod flat;
+mod model;
+mod plan;
+mod run;
+mod state;
+mod step;
+
+#[cfg(test)]
+mod tests;
+
+pub(crate) use flat::table_lots;
+pub(crate) use flat::{list_lots, riot_views, table_exists};
+pub use model::strip_sql;
+pub(crate) use model::{references, variables};
+pub use run::{run, run_once};
+
+use std::time::Instant;
+
+/// `debug` trace (`+<ms> <what>`): the time since the process started, at the steps of a pass.
+pub(crate) fn mark(what: &str) {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let start = *START.get_or_init(Instant::now);
+    tracing::debug!("+{} ms {what}", start.elapsed().as_millis());
+}

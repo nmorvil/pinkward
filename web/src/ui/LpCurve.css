@@ -1,0 +1,4 @@
+.ui-line.lp { stroke: var(--ink); stroke-width: var(--chart-stroke-bold); }
+.ui-seg-mark.tier { stroke: var(--mark-muted); stroke-width: var(--chart-stroke-thin); stroke-dasharray: 3 4; }
+.ui-dot.curve-dot { fill: var(--ink-2); opacity: 0.6; }
+.ui-chart-svg.lp .ui-txt.tier-label { paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; }

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="320" font-family="sans-serif" font-size="12">
+<rect width="760" height="320" fill="#fcfcfb"/>
+<text x="50" y="20" fill="#0b0b0b" font-size="14">Correlation with the win rate after the split (half 1 of the players)</text>
+<line x1="50" x2="750" y1="283.1" y2="283.1" stroke="#e4e3df"/><text x="44" y="287.1" text-anchor="end" fill="#52514e">-0.05</text>
+<line x1="50" x2="750" y1="244.6" y2="244.6" stroke="#e4e3df"/><text x="44" y="248.6" text-anchor="end" fill="#52514e">+0.00</text>
+<line x1="50" x2="750" y1="206.2" y2="206.2" stroke="#e4e3df"/><text x="44" y="210.2" text-anchor="end" fill="#52514e">+0.05</text>
+<line x1="50" x2="750" y1="167.8" y2="167.8" stroke="#e4e3df"/><text x="44" y="171.8" text-anchor="end" fill="#52514e">+0.10</text>
+<line x1="50" x2="750" y1="129.4" y2="129.4" stroke="#e4e3df"/><text x="44" y="133.4" text-anchor="end" fill="#52514e">+0.15</text>
+<line x1="50" x2="750" y1="91.0" y2="91.0" stroke="#e4e3df"/><text x="44" y="95.0" text-anchor="end" fill="#52514e">+0.20</text>
+<line x1="50" x2="750" y1="52.5" y2="52.5" stroke="#e4e3df"/><text x="44" y="56.5" text-anchor="end" fill="#52514e">+0.25</text>
+<line x1="50" x2="750" y1="244.6" y2="244.6" stroke="#52514e"/>
+<rect x="59.0" y="238.9" width="18.1" height="5.8" rx="2" fill="#52514e"><title>TOP past WR: +0.008</title></rect>
+<rect x="79.1" y="118.0" width="18.1" height="126.7" rx="2" fill="#2a78d6"><title>TOP overall: +0.165</title></rect>
+<rect x="99.3" y="123.6" width="18.1" height="121.0" rx="2" fill="#eb6834"><title>TOP laning: +0.157</title></rect>
+<rect x="119.4" y="139.3" width="18.1" height="105.3" rx="2" fill="#1baf7a"><title>TOP pred: +0.137</title></rect>
+<rect x="139.5" y="141.7" width="18.1" height="103.0" rx="2" fill="#6250d6"><title>TOP pred_stab: +0.134</title></rect>
+<text x="108.3" y="276" text-anchor="middle" fill="#0b0b0b">TOP</text>
+<rect x="175.7" y="214.4" width="18.1" height="30.3" rx="2" fill="#52514e"><title>JUNGLE past WR: +0.039</title></rect>
+<rect x="195.8" y="98.3" width="18.1" height="146.3" rx="2" fill="#2a78d6"><title>JUNGLE overall: +0.190</title></rect>
+<rect x="215.9" y="160.5" width="18.1" height="84.1" rx="2" fill="#eb6834"><title>JUNGLE laning: +0.109</title></rect>
+<rect x="236.1" y="110.2" width="18.1" height="134.5" rx="2" fill="#1baf7a"><title>JUNGLE pred: +0.175</title></rect>
+<rect x="256.2" y="117.8" width="18.1" height="126.8" rx="2" fill="#6250d6"><title>JUNGLE pred_stab: +0.165</title></rect>
+<text x="225.0" y="276" text-anchor="middle" fill="#0b0b0b">JUNGLE</text>
+<rect x="292.3" y="204.8" width="18.1" height="39.8" rx="2" fill="#52514e"><title>MIDDLE past WR: +0.052</title></rect>
+<rect x="312.5" y="55.4" width="18.1" height="189.3" rx="2" fill="#2a78d6"><title>MIDDLE overall: +0.246</title></rect>
+<rect x="332.6" y="86.5" width="18.1" height="158.1" rx="2" fill="#eb6834"><title>MIDDLE laning: +0.206</title></rect>
+<rect x="352.7" y="94.4" width="18.1" height="150.2" rx="2" fill="#1baf7a"><title>MIDDLE pred: +0.195</title></rect>
+<rect x="372.9" y="100.9" width="18.1" height="143.7" rx="2" fill="#6250d6"><title>MIDDLE pred_stab: +0.187</title></rect>
+<text x="341.7" y="276" text-anchor="middle" fill="#0b0b0b">MIDDLE</text>
+<rect x="409.0" y="196.2" width="18.1" height="48.5" rx="2" fill="#52514e"><title>BOTTOM past WR: +0.063</title></rect>
+<rect x="429.1" y="120.1" width="18.1" height="124.5" rx="2" fill="#2a78d6"><title>BOTTOM overall: +0.162</title></rect>
+<rect x="449.3" y="151.3" width="18.1" height="93.3" rx="2" fill="#eb6834"><title>BOTTOM laning: +0.121</title></rect>
+<rect x="469.4" y="128.9" width="18.1" height="115.7" rx="2" fill="#1baf7a"><title>BOTTOM pred: +0.151</title></rect>
+<rect x="489.5" y="128.1" width="18.1" height="116.5" rx="2" fill="#6250d6"><title>BOTTOM pred_stab: +0.152</title></rect>
+<text x="458.3" y="276" text-anchor="middle" fill="#0b0b0b">BOTTOM</text>
+<rect x="525.7" y="233.2" width="18.1" height="11.5" rx="2" fill="#52514e"><title>UTILITY past WR: +0.015</title></rect>
+<rect x="545.8" y="121.0" width="18.1" height="123.7" rx="2" fill="#2a78d6"><title>UTILITY overall: +0.161</title></rect>
+<rect x="565.9" y="142.6" width="18.1" height="102.0" rx="2" fill="#eb6834"><title>UTILITY laning: +0.133</title></rect>
+<rect x="586.1" y="173.3" width="18.1" height="71.3" rx="2" fill="#1baf7a"><title>UTILITY pred: +0.093</title></rect>
+<rect x="606.2" y="190.3" width="18.1" height="54.3" rx="2" fill="#6250d6"><title>UTILITY pred_stab: +0.071</title></rect>
+<text x="575.0" y="276" text-anchor="middle" fill="#0b0b0b">UTILITY</text>
+<rect x="642.3" y="216.5" width="18.1" height="28.1" rx="2" fill="#52514e"><title>all past WR: +0.037</title></rect>
+<rect x="662.5" y="101.1" width="18.1" height="143.5" rx="2" fill="#2a78d6"><title>all overall: +0.187</title></rect>
+<rect x="682.6" y="132.3" width="18.1" height="112.4" rx="2" fill="#eb6834"><title>all laning: +0.146</title></rect>
+<rect x="702.7" y="126.3" width="18.1" height="118.3" rx="2" fill="#1baf7a"><title>all pred: +0.154</title></rect>
+<rect x="722.9" y="132.6" width="18.1" height="112.0" rx="2" fill="#6250d6"><title>all pred_stab: +0.146</title></rect>
+<text x="691.7" y="276" text-anchor="middle" fill="#0b0b0b">all</text>
+<rect x="50" y="298" width="10" height="10" rx="2" fill="#52514e"/><text x="64" y="307" fill="#52514e">past WR</text>
+<rect x="180" y="298" width="10" height="10" rx="2" fill="#2a78d6"/><text x="194" y="307" fill="#52514e">overall</text>
+<rect x="310" y="298" width="10" height="10" rx="2" fill="#eb6834"/><text x="324" y="307" fill="#52514e">laning</text>
+<rect x="440" y="298" width="10" height="10" rx="2" fill="#1baf7a"/><text x="454" y="307" fill="#52514e">pred</text>
+<rect x="570" y="298" width="10" height="10" rx="2" fill="#6250d6"/><text x="584" y="307" fill="#52514e">pred_stab</text>
+</svg>

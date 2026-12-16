@@ -1,0 +1,93 @@
+# Pinkward configuration.
+# Set `platform` and `region` to your server before collecting; collecting the `leagues` below fills the database,
+# and `players` adds the Riot IDs you track (for example ['Name#TAG']).
+
+# Region: platform for ranks, routing region for accounts and matches.
+platform = "euw1"
+region = "europe"
+
+[collect]
+queue = 420            # SoloQ
+history_days = 30
+max_share = 0.9        # share of the key's rate limit Pinkward allows itself (margin against 429s)
+lot_size = 100         # matches per Parquet lot
+interval_minutes = 30  # run / collect --watch: pause between two passes
+concurrency = 64       # requests in flight at once (the limiter sets the pace)
+# Ranked solo tiers whose players are collected; their rank comes with the league list. Only these players' match
+# histories are read, so every game has at least one of them (`pinkward prune` removes the games collected before
+# that have none). Apex tiers (CHALLENGER, GRANDMASTER, MASTER) cost one request each and all their players are
+# listed at every pass. Any other tier is listed with all its divisions, 205 players per request (DIAMOND on EUW:
+# 158,767 players, 780 requests, 3 minutes, see docs/ARCHITECTURE.md), every league_refresh_hours.
+leagues = ["CHALLENGER", "GRANDMASTER", "MASTER", "DIAMOND"]
+league_refresh_hours = 24
+# Players of the non-apex leagues whose match history is read per pass: never read first (the most often met in the
+# collected games first), then the longest since read.
+crawl_per_pass = 2000
+
+# Tracked players (Riot IDs), example ['Name#TAG']; collecting `leagues` is enough to fill the database.
+players = []
+
+[storage]
+dir = "data"
+memory_limit = "4GB"   # beyond it, DuckDB spills to disk (data/tmp) instead of failing
+min_free_gb = 10       # the collection pauses below this much free disk (nothing is deleted); 0 turns it off
+# Incremental tables carry `_arrival` (the timestamp of the lot a row came in) and are written in that order, so the
+# models upstream of a new lot are read by range instead of by key (true by default).
+arrival = true
+# `run` and `collect --watch` merge every this many consecutive lots of a flat table once the models have computed
+# them; 0 turns it off (50 by default).
+compact_lots = 50
+
+[serve]
+addr = "0.0.0.0:8080"
+
+# Params read in the SQL with getvariable('name').
+# rank_interval_minutes is read by the engine, not the SQL: the players are ranked again (references, percentiles,
+# ratings, list) at most every this many minutes; 0 ranks at every pass.
+[params]
+rank_interval_minutes = 60
+remake_max_s = 240
+phase_early_end_s = 840     # early game: 0-14:00
+phase_mid_end_s = 1500      # mid game: 14:00-25:00, late game after
+percentile_min_games = 10   # reference players: at least n games in the role and period
+periods_days = "7,14,30"    # precomputed periods, relative to now; the longest has no lower bound (whole history)
+power_play_window_s = 180   # after an epic objective: window for team kills and towers (baron buff length)
+death_offer_window_s = 60   # a death this long before an enemy epic objective "offers" it
+fight_gap_s = 15            # max seconds between two kills of the same fight
+fight_gap_units = 2500      # max distance (map units) between two kills of the same fight
+fight_skirmish_min_players = 3    # fight with at least this many players: skirmish (below: duel)
+fight_teamfight_min_players = 7   # fight with at least this many players: teamfight
+tower_radius_units = 900          # death this close to a standing own turret counts as under tower
+gank_end_s = 840                  # deaths before this time can be ganks
+phase_min_s = 240                 # a phase played less than this is ignored by per-phase metrics
+# Lane (transforms/lane/): only these minutes and levels are kept, a metric on another one adds it here.
+lane_minutes = [5, 10, 15]  # lane_minute and lane_minute_diff: CS, XP, gold and kills at these exact minutes
+lane_levels = [2, 6]        # lane_firsts: the first time each player reaches these levels
+# Profile and item metrics (transforms/profile/).
+legendary_min_gold = 2000   # finished item: minimum total cost (consumables, boots, trinkets excluded)
+sr_item_id_max = 100000     # above: items of other modes (Arena…)
+session_gap_s = 1800        # max break between two games of the same session
+fatigue_from_game = 3       # fatigue: games ranked n or later in their session
+lead_minute = 15            # team lead measured at this exact minute
+throw_lead_gold = 5000      # throw: minimum gold lead at an exact minute
+pool_share = 0.8            # pool size: share of games covered
+pool_top_n = 3              # share of the n most played champions
+new_champion_games = 3      # new champion: the player's first n games on it (in our data)
+first_back_gold_min = 300   # first back: minimum gold spent (starting purchases excluded)
+start_buys_s = 60           # starting purchases: before this second
+back_gap_s = 20             # one shop visit = purchases less than n seconds apart
+lp_league_lag_s = 300       # LP of a game: the most a ranked entry takes to count a game once it has ended
+
+# Win probability model (transforms/wp, metrics/wp_*)
+wp_holdout_mod = 5          # one match in 5 (hash of its id) is kept out of the fit and scores the model
+wp_time_scale_min = 30      # minutes: time interactions use minutes / this
+wp_baron_buff_s = 180       # baron buff duration, for "buff in progress"
+wp_elder_buff_s = 150       # elder dragon buff duration
+wp_soul_dragons = 4         # dragons taken for the soul
+wp_open_min = 0.2           # a game is "open" while the team's win probability is in [min, max]
+wp_open_max = 0.8
+wp_killer_share = 0.5       # share of a kill's value for the killer, the rest is split among the assistants
+
+# Ratings (ratings/*.toml)
+rating_shrink_games = 5     # a rating is pulled towards 50 as (n * raw + k * 50) / (n + k), n = games, k = this
+rating_min_games = 3        # a champion is rated from this many games on it

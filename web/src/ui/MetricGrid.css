@@ -1,0 +1,78 @@
+/* Columns flow the sections: no hole under a short section. Not `column-count`, whose balancing lays the grid out
+   several times: the sections wrap down columns of the balanced height, which `MetricGrid.ts` computes
+   (`--mgrid-h2`, `--mgrid-h3`). A row has a fixed height and a section does not reach out (containment). */
+.ui-mgrid-group { display: flex; flex-direction: column; min-width: 0; margin-bottom: var(--s6); contain: layout style; }
+.ui-mgrid-head { border-bottom-color: var(--line-strong); }
+.ui-mgrid-head .ui-mgrid-label { color: var(--ink-2); }
+.ui-mgrid-head .ui-mgrid-value, .ui-mgrid-head .ui-mgrid-games { font-size: var(--text-xs); color: var(--ink-3); }
+.ui-mgrid-pct { text-align: right; }
+.ui-mgrid-head:hover { background: none; }
+.ui-mgrid-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 112px 44px; align-items: center; column-gap: var(--s3);
+  height: var(--row-h); border-bottom: 1px solid var(--line); contain: size layout style;
+}
+.ui-mgrid-row:hover { background: var(--surface-1); }
+.ui-mgrid-label { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-mgrid-label-cell { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
+.ui-mgrid-link { color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-mgrid-link:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.ui-mgrid-more {
+  flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-sm);
+  color: var(--ink-3);
+}
+.ui-mgrid-more:hover { color: var(--ink); background: var(--hover); }
+.ui-mgrid-more:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ui-mgrid-value { text-align: right; font-size: var(--text-sm); white-space: nowrap; }
+.ui-mgrid-games { text-align: right; color: var(--ink-3); font-size: var(--text-xs); }
+.ui-mgrid .ui-pct .ui-ptrack.sm { width: 56px; }
+@media (min-width: 1000px) {
+  .ui-mgrid {
+    display: flex; flex-flow: column wrap; align-content: flex-start; row-gap: var(--s6); column-gap: var(--s8);
+    height: var(--mgrid-h2); margin-bottom: -1px; /* the pixel of slack of the height (`MetricGrid.ts`) */
+  }
+  .ui-mgrid-group { margin-bottom: 0; width: calc((100% - var(--s8)) / 2); }
+}
+@media (min-width: 1700px) {
+  .ui-mgrid { height: var(--mgrid-h3); }
+  .ui-mgrid-group { width: calc((100% - 2 * var(--s8)) / 3); }
+}
+@media (max-width: 600px) {
+  .ui-mgrid-row { grid-template-columns: minmax(0, 1fr) auto 96px; }
+  .ui-mgrid-games { display: none; }
+}
+
+/* A line that opens its metric's card: a button that looks like the other lines. */
+.ui-mgrid-item { contain: layout style; }
+button.ui-mgrid-row {
+  width: 100%; padding: 0; border-width: 0 0 1px; background: none; color: inherit; font: inherit; text-align: left;
+  cursor: pointer;
+}
+button.ui-mgrid-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ui-mgrid-pop {
+  inset: auto var(--s4) var(--s4); width: auto; max-width: 440px; margin: 0 auto; padding: var(--s4);
+  border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface-2); color: var(--ink);
+  box-shadow: var(--shadow-pop);
+}
+.ui-mgrid-pop-name { display: block; margin-bottom: var(--s1); font-weight: var(--w-medium); }
+.ui-mgrid-pop p { margin: 0; color: var(--ink-2); font-size: var(--text-sm); line-height: 1.5; }
+.ui-mgrid-pop .ui-mgrid-pop-note { margin-top: var(--s2); color: var(--ink-3); font-size: var(--text-xs); }
+.ui-mgrid-item:has(> .ui-mgrid-pop:popover-open) > .ui-mgrid-row { background: var(--surface-1); }
+
+/* The card on hover, for a pointer: under the line, after a short pause so that scanning the grid does not flash. */
+.ui-mgrid-hint { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .ui-mgrid-item { position: relative; }
+  .ui-mgrid-item:hover { z-index: 2; }
+  /* Each group is its own stacking context (contain): lift the hovered one above the groups painted after it. */
+  .ui-mgrid-group:has(.ui-mgrid-item:hover) { position: relative; z-index: 3; }
+  .ui-mgrid-hint {
+    display: block; position: absolute; top: 100%; left: 0; width: min(100%, 440px); margin-top: var(--s1);
+    padding: var(--s3) var(--s4); border: 1px solid var(--line-strong); border-radius: var(--r);
+    background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow-pop); pointer-events: none;
+    opacity: 0; visibility: hidden; transition: opacity 120ms ease, visibility 0s linear 120ms;
+  }
+  .ui-mgrid-item:hover > .ui-mgrid-hint {
+    opacity: 1; visibility: visible; transition: opacity 120ms ease 300ms, visibility 0s linear 300ms;
+  }
+  .ui-mgrid-item:has(> .ui-mgrid-pop:popover-open) > .ui-mgrid-hint { display: none; }
+}

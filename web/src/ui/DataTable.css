@@ -1,0 +1,78 @@
+.ui-dt { contain: layout paint style; height: 100%; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); overflow: hidden; }
+.ui-dt-scroll { contain: layout paint; flex: 1; min-height: 0; overflow: auto; position: relative; overscroll-behavior: contain; }
+.ui-dt-scroll:focus-visible { outline: none; box-shadow: none; }
+.ui-dt:has(.ui-dt-scroll:focus-visible) { border-color: var(--focus-border-soft); box-shadow: var(--ring); }
+
+.ui-dt-table { table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--text-md); width: 100%; min-width: calc(var(--dt-first, var(--dt-first-w)) + var(--dt-rest)); }
+/* The columns of a large screen (`Column.from` in `DataTable.ts`, `FROM` in `screens/scouting.ts`) and the phone's
+   come and go here; the table's minimum width follows. Keep these two widths in step with `Column.from`. */
+@media (min-width: 1500px) { .ui-dt-table { min-width: calc(var(--dt-first, var(--dt-first-w)) + var(--dt-rest-1500)); } }
+@media (min-width: 1800px) { .ui-dt-table { min-width: calc(var(--dt-first, var(--dt-first-w)) + var(--dt-rest-1800)); } }
+@media (max-width: 1499px) { .dt-from-1500, .dt-from-1800 { display: none; } }
+@media (max-width: 1799px) { .dt-from-1800 { display: none; } }
+.ui-dt-table th, .ui-dt-table td { padding: 0 var(--s3); height: var(--row-h); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.ui-dt-table th.right, .ui-dt-table td.right { text-align: right; }
+
+/* Headers: sticky, 11 px discreet uppercase. */
+.ui-dt-table thead th {
+  position: sticky; z-index: 2; background: var(--surface-1);
+  border-bottom: 1px solid var(--line);
+}
+.ui-dt-groups th { top: 0; height: 24px; color: var(--ink-2); border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); }
+.ui-dt-groups th.blank { border-left-color: transparent; }
+.ui-dt-groups th:first-child { border-left: 0; }
+.ui-dt-heads th { top: 0; }
+/* A header is never cut: it wraps on up to three lines. */
+.ui-dt-table thead th { height: var(--dt-head-h); white-space: normal; line-height: 1.2; padding-top: var(--s1); padding-bottom: var(--s1); }
+.ui-dt-table thead th .ui-dt-sort { height: auto; min-height: 100%; text-align: inherit; }
+.ui-dt-table thead th .ui-dt-label { overflow: visible; text-overflow: clip; display: block; }
+.ui-dt-groups ~ .ui-dt-heads th { top: 24px; }
+.ui-dt-sort { display: inline-flex; align-items: center; gap: var(--s1); height: 100%; max-width: 100%; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; transition: color var(--t-fast); }
+.ui-dt-table th.right .ui-dt-sort { flex-direction: row-reverse; }
+.ui-dt-sort:hover { color: var(--ink); }
+.ui-dt-sort.on { color: var(--ink); }
+.ui-dt-arrow { width: 12px; display: inline-flex; }
+.ui-dt-label { overflow: hidden; text-overflow: ellipsis; }
+.ui-dt-sort:focus-visible { outline-offset: -2px; }
+
+/* First column frozen on horizontal scroll. */
+.ui-dt-table th:first-child, .ui-dt-table td:first-child { position: sticky; left: 0; z-index: 1; }
+.ui-dt-table thead th:first-child { z-index: 3; }
+.ui-dt-table td:first-child { background: var(--bg); border-right: 1px solid var(--line); }
+.ui-dt-table thead th:first-child { border-right: 1px solid var(--line); }
+
+/* Rows: hover, keyboard-active row. */
+.ui-dt-table tbody td { height: var(--row-h); contain: layout paint; }
+.ui-dt-table td { border-bottom: 1px solid var(--line); background: var(--bg); }
+.ui-dt-row { cursor: default; }
+.ui-dt-row:hover td { background: var(--surface-1); }
+.ui-dt-row.active td { background: var(--surface-3); }
+.ui-dt-row.active td:first-child { box-shadow: inset 2px 0 0 var(--ink); }
+.ui-dt-row td.right { font-variant-numeric: tabular-nums; }
+/* The virtualization filler rows: no border or background. */
+.ui-dt-table tbody tr[data-virtual-list-spacer] td { border: 0; background: none; padding: 0; }
+
+/* Rows waiting for a newer answer (a `.stale` ancestor): in place, dimmed past a delay (`--stale-delay`), back at once.
+   The class sits outside the table so that turning it on does not draw the rows again. */
+.ui-dt-table tbody { transition: opacity var(--t) var(--ease); }
+.stale .ui-dt-table tbody { opacity: var(--stale-opacity); transition-delay: var(--stale-delay); }
+
+/* Loading: pulsing gray bars. */
+.ui-dt-skel td i { display: block; height: 8px; border-radius: 2px; background: var(--line-strong); animation: ui-dt-pulse 1.2s ease-in-out infinite; }
+@keyframes ui-dt-pulse { 50% { opacity: 0.4; } }
+
+.ui-dt-empty { position: sticky; left: 0; padding: var(--s8) 0; }
+
+/* Phone: the player takes less room, the rest scrolls horizontally. */
+@media (max-width: 600px) {
+  .ui-dt { --dt-first: 138px; --dt-slim: 76px; }
+  .ui-dt-table { min-width: calc(var(--dt-first) + var(--dt-rest-sm) + var(--dt-slim-n) * var(--dt-slim)); }
+  .dt-no-phone { display: none; }
+  col.dt-slim { width: var(--dt-slim) !important; }
+  .ui-dt-table td:first-child .ui-player-tag { display: none; }
+  .ui-dt-table th, .ui-dt-table td { padding: 0 var(--s2); }
+}
+@media (pointer: coarse) {
+  .ui-dt-scroll { -webkit-overflow-scrolling: touch; }
+  .ui-dt-table thead th .ui-dt-sort { min-width: 40px; min-height: 40px; }
+}
