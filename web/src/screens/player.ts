@@ -4,13 +4,14 @@
 import { Subscription, UiSchema, type View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
-import type {
-  ApiCategory,
-  ApiMetric,
+import {
+  type ApiCategory,
+  type ApiMetric,
+  ApiPlayer,
   ApiPlayerDetail,
   ApiRatingInfo,
   Catalog,
-  ChampionNames,
+  type ChampionNames,
   PlayerContext
 } from "../data/api.ts"
 import { championDisplayName, PERIODS, player, playerContext, swr } from "../data/api.ts"
@@ -32,6 +33,7 @@ import {
   valueText
 } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
+import { typed } from "../data/typed.ts"
 import { date, num, t } from "../i18n/index.ts"
 import {
   Button,
@@ -76,8 +78,8 @@ import { RatingTiles } from "./rating.ts"
 import { href, playerRoute } from "./routes.ts"
 
 const Msg = UiSchema.TaggedEnum({
-  LoadedDetail: { key: Schema.String, detail: Schema.Any },
-  LoadedContext: { key: Schema.String, context: Schema.Any },
+  LoadedDetail: { key: Schema.String, detail: ApiPlayerDetail },
+  LoadedContext: { key: Schema.String, context: PlayerContext },
   Failed: { error: ApiError },
   Retried: {},
   PickedRole: { value: Schema.String },
@@ -153,15 +155,23 @@ const champion = (h: Html.H<Msg>, id: number, riotName: string, names: ChampionN
 
 // ---- The key figures -----------------------------------------------------------------------------
 
+/** Under the LP of an apex tier, its name: the tile has room for it, unlike the table's short form. */
+const TOP_TIER_NAMES: Partial<Record<ShareCardPlayer["tier"], () => string>> = {
+  CHALLENGER: () => t("scouting.tier.CHALLENGER"),
+  GRANDMASTER: () => t("scouting.tier.GRANDMASTER"),
+  MASTER: () => t("scouting.tier.MASTER")
+}
+
 const Tiles = (h: Html.H<Msg>, o: {
   readonly d: ApiPlayerDetail
+  readonly role: Role
   readonly champion: string
   readonly period: string
   readonly ratings: ReadonlyArray<ApiRatingInfo>
   readonly catalog: ReadonlyArray<ApiMetric>
   readonly championNames: ChampionNames
 }) => {
-  const card = profileOf(o.d, "MID").card
+  const card = profileOf(o.d, o.role).card
   return StatTiles(h).children(
     RatingTiles(h, {
       d: o.d,
@@ -175,7 +185,7 @@ const Tiles = (h: Html.H<Msg>, o: {
       key: "rank",
       label: t("player.stat.rank"),
       ...(isTopTier(card.tier)
-        ? { value: t("rank.lp", { lp: num(card.lp) }), note: rankLabel(card.tier, card.division) }
+        ? { value: t("rank.lp", { lp: num(card.lp) }), note: TOP_TIER_NAMES[card.tier]?.() ?? rankLabel(card.tier) }
         : { value: rankLabel(card.tier, card.division), note: t("rank.lp", { lp: num(card.lp) }) })
     }),
     StatTile(h, {
@@ -579,9 +589,10 @@ export const PLAYER_BLOCKS: ReadonlyArray<
 > = [
   {
     key: "tiles",
-    view: ({ d, h, o }) =>
+    view: ({ d, h, o, role }) =>
       Tiles(h, {
         d,
+        role,
         champion: o.champion,
         period: o.period,
         ratings: o.ratings,
@@ -708,23 +719,14 @@ const Props = Schema.Struct({
   period: Schema.String,
   /** On screen: it loads only then (else it is parked or drawn ahead, see `App.ts`). */
   active: Schema.Boolean,
-  catalog: Schema.Any,
-  ratings: Schema.Any,
-  championNames: Schema.Any,
+  catalog: Schema.NullOr(Catalog),
+  ratings: Schema.Array(ApiRatingInfo),
+  championNames: typed<ChampionNames>(),
   /** The most played players: the duos among them are links. */
-  directory: Schema.Any,
+  directory: Schema.Array(ApiPlayer),
   watched: Schema.Boolean
 })
-type Props = {
-  readonly id: string
-  readonly period: string
-  readonly active: boolean
-  readonly catalog: Catalog | null
-  readonly ratings: ReadonlyArray<ApiRatingInfo>
-  readonly championNames: ChampionNames
-  readonly directory: ReadonlyArray<{ readonly puuid: string; readonly tracked: boolean }>
-  readonly watched: boolean
-}
+type Props = typeof Props.Type
 
 const Model = Schema.Struct({
   role: Schema.String,
@@ -733,9 +735,9 @@ const Model = Schema.Struct({
   moreGames: Schema.Boolean,
   exporting: Schema.Boolean,
   /** The last sheet and context loaded, and what they answer for: they stay (dimmed) while the next one loads. */
-  detail: Schema.Any,
+  detail: Schema.NullOr(ApiPlayerDetail),
   detailKey: Schema.String,
-  context: Schema.Any,
+  context: Schema.NullOr(PlayerContext),
   contextKey: Schema.String,
   error: Schema.NullOr(ApiError),
   attempt: Schema.Number
@@ -810,7 +812,7 @@ const PlayerBase = Html.component({
   restore: false
 }).make({
   init: ($) => {
-    const p = $.props as Props
+    const p = $.props
     const fresh = { role: "", champion: "" }
     // A sheet already in the cache (drawn ahead, or seen before) shows at once.
     const detail = player(p.id, query(p, fresh)).peek()
@@ -829,7 +831,7 @@ const PlayerBase = Html.component({
     }
   },
   update: ($, msg) => {
-    const p = $.props as Props
+    const p = $.props
     const m = $.model
     const touched = Events.Touched()
     switch (msg._tag) {
@@ -837,7 +839,7 @@ const PlayerBase = Html.component({
         return msg.key !== detailKeyOf(p, m) || (m.detail === msg.detail && m.detailKey === msg.key)
           ? m
           : $.set({ ...m, detail: msg.detail, detailKey: msg.key, error: null }).emit(
-            Events.Named({ puuid: p.id, riotId: (msg.detail as ApiPlayerDetail).riot_id })
+            Events.Named({ puuid: p.id, riotId: msg.detail.riot_id })
           )
       case "LoadedContext":
         return msg.key !== `${p.id}|${p.period}` || m.context === msg.context
@@ -868,7 +870,7 @@ const PlayerBase = Html.component({
     }
   },
   subscriptions: ({ model, props }) => {
-    const p = props as Props
+    const p = props
     if (!p.active) return []
     const key = detailKeyOf(p, model)
     const failed = (error: ApiError) => Msg.Failed({ error })
@@ -888,19 +890,18 @@ const PlayerBase = Html.component({
     ]
   },
   view: (h, m) => {
-    const p = h.props as Props
+    const p = h.props
     if (m.error !== null) {
       return h.div.class("app-page error").children(
         ErrorState(h, { message: errorText(m.error), onRetry: Msg.Retried() })
       )
     }
     const key = detailKeyOf(p, m)
-    const current = (m.detailKey === key ? m.detail : null) as ApiPlayerDetail | null ??
-      player(p.id, query(p, m)).peek()
+    const current = (m.detailKey === key ? m.detail : null) ?? player(p.id, query(p, m)).peek()
     // The sheet for the filters on has not arrived: the last one of this player stays, dimmed.
-    const detail = current ?? (m.detail as ApiPlayerDetail | null)
-    const context = (m.contextKey === `${p.id}|${p.period}` ? m.context : null) as PlayerContext | null ??
-      playerContext(p.id, p.period).peek() ?? (m.context as PlayerContext | null)
+    const detail = current ?? m.detail
+    const context = (m.contextKey === `${p.id}|${p.period}` ? m.context : null) ??
+      playerContext(p.id, p.period).peek() ?? m.context
     return detail === null || detail === undefined || p.catalog === null
       ? h.div.class("app-page player").children(Skeleton(h, { lines: 6 }))
       : h.lazy(

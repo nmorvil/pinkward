@@ -14,8 +14,10 @@ import {
   ApiPlayerDetail,
   ApiRankPoint,
   ApiRatingInfo,
+  Catalog,
   ChampionSummary,
   type Localized,
+  PlayerContext,
   PlayersPage
 } from "./schema.ts"
 
@@ -358,12 +360,6 @@ export const championRefs = (
     games: c.games
   }))
 
-/** The metric catalog and its categories (in display order), in the interface language. */
-export interface Catalog {
-  readonly metrics: ReadonlyArray<ApiMetric>
-  readonly categories: ReadonlyArray<ApiCategory>
-}
-
 export const catalog: Resource<Catalog> = all(
   [resource("/api/metrics", Schema.Array(ApiMetric)), resource("/api/categories", Schema.Array(ApiCategory))] as const,
   (metrics, categories): Catalog => ({ metrics: metrics.map(localized), categories: categories.map(localized) })
@@ -380,13 +376,6 @@ export const duos = (puuid: string, period: string) =>
   resource(`/api/players/${enc(puuid)}/duos${query({ period })}`, Schema.Array(ApiDuo))
 export const rankHistory = (puuid: string, period: string) =>
   resource(`/api/players/${enc(puuid)}/rank-history${query({ period })}`, Schema.Array(ApiRankPoint))
-
-/** What goes with a player whatever the role and the champion: the pool, the duos, the LP curve. */
-export interface PlayerContext {
-  readonly champions: ReadonlyArray<ApiChampion>
-  readonly duos: ReadonlyArray<ApiDuo>
-  readonly rankHistory: ReadonlyArray<ApiRankPoint>
-}
 
 export const playerContext = (puuid: string, period: string): Resource<PlayerContext> =>
   all(

@@ -45,7 +45,6 @@ export const SCOUTING = AppRoute.Scouting()
 export const WATCH = AppRoute.Watch()
 export const playerRoute = (id: string) => AppRoute.Player({ params: { id } })
 export const compareRoute = (a: string, b: string) => AppRoute.Compare({ params: { a, b } })
-export const pageRoute = (path: string) => AppRoute.Page({ params: { path } })
 export const href = (route: AppRoute) => AppRoute.print(route)
 
 /** A sheet or a comparison: the screens kept drawn, hidden, behind the table (see `App.ts`). */

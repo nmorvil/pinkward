@@ -47,8 +47,10 @@ export const useLanguage = (tag: string | undefined) => {
   document.documentElement.lang = current.locale
 }
 
-export const languages = () => registry.map((l) => l.language.locale)
 export const locale = () => current.locale
+
+/** Case- and accent-insensitive form of a search text. */
+export const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
 
 const areasOf = async (folder: string) => {
   const shards = await Promise.all(

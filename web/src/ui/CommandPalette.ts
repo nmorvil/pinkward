@@ -3,7 +3,7 @@
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
-import { t } from "../i18n/index.ts"
+import { fold, t } from "../i18n/index.ts"
 import { IconButton, Kbd } from "./Button.ts"
 import { DialogFrame } from "./Dialog.ts"
 import { SearchInput } from "./Field.ts"
@@ -40,7 +40,6 @@ const Msg = UiSchema.TaggedEnum({
 })
 const Events = UiSchema.TaggedEnum({ Picked: { id: Schema.String }, RequestedClose: {} })
 
-const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
 const MAX = 40
 
 const resultsOf = (items: ReadonlyArray<CommandItem>, query: string) => {

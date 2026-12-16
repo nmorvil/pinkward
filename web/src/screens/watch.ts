@@ -4,9 +4,10 @@
 import { Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
-import { type ApiMetric, type ApiPlayer, type Catalog, PERIODS, players, type PlayersQuery, swr } from "../data/api.ts"
+import { type ApiMetric, ApiPlayer, Catalog, PERIODS, players, type PlayersQuery, swr } from "../data/api.ts"
 import { shortOf, splitId, toDivision, toRole, toTier } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
+import { typed } from "../data/typed.ts"
 import { type Changes, changesOf, idsOf, ladderLp, seenSince, type Watchlist } from "../data/watch.ts"
 import { date, num, t } from "../i18n/index.ts"
 import {
@@ -29,12 +30,12 @@ import {
 import { watchStar } from "./scouting.ts"
 
 const Msg = UiSchema.TaggedEnum({
-  Loaded: { key: Schema.String, players: Schema.Any },
+  Loaded: { key: Schema.String, players: Schema.Array(ApiPlayer) },
   Failed: { error: ApiError },
   Retried: {},
   MarkedSeen: {},
   ExportedWatch: {},
-  PickedImport: { file: Schema.Any },
+  PickedImport: { file: Schema.instanceOf(File) },
   OpenedRow: { id: Schema.String },
   HoveredRow: { id: Schema.String },
   ToggledWatch: { puuid: Schema.String, riotId: Schema.String },
@@ -70,7 +71,7 @@ const sinceLine = (h: Html.H<Msg>, c: Changes | undefined) =>
     ? false
     : [
       c.games > 0 && Delta(h, c.games, { unit: ` ${t("watch.unit.games")}` }),
-      c.lp !== null && c.lp !== 0 && Delta(h, c.lp, { unit: " LP" })
+      c.lp !== null && c.lp !== 0 && Delta(h, c.lp, { unit: ` ${t("player.lp.unit")}` })
     ]
 
 const moves = (h: Html.H<Msg>, r: WatchRow, label: (metric: string) => string) => {
@@ -290,32 +291,28 @@ const Events = UiSchema.TaggedEnum({
   ToggledWatch: { puuid: Schema.String, riotId: Schema.String },
   MarkedSeen: {},
   Exported: {},
-  PickedImport: { file: Schema.Any },
+  PickedImport: { file: Schema.instanceOf(File) },
   /** The rows on screen: what the next visit measures from. */
-  Observed: { players: Schema.Any }
+  Observed: { players: Schema.Array(ApiPlayer) }
 })
 
 const Props = Schema.Struct({
-  list: Schema.Any,
-  catalog: Schema.Any,
+  list: typed<Watchlist>(),
+  catalog: Schema.NullOr(Catalog),
   rating: Schema.String,
   /** On screen: it loads only then. */
   active: Schema.Boolean
 })
-type Props = {
-  readonly list: Watchlist
-  readonly catalog: Catalog | null
-  readonly rating: string
-  readonly active: boolean
-}
+type Props = typeof Props.Type
 
 const Model = Schema.Struct({
   /** The rows of the watched players the API has games of, and the list they answer (`idsOf`). */
-  players: Schema.Any,
+  players: Schema.NullOr(Schema.Array(ApiPlayer)),
   key: Schema.String,
   error: Schema.NullOr(ApiError),
   attempt: Schema.Number
 })
+type Model = typeof Model.Type
 
 const watchView = (
   h: Html.H<Msg>,
@@ -341,7 +338,7 @@ export const WatchPage = Html.component({
     const m = $.model
     switch (msg._tag) {
       case "Loaded":
-        if (msg.key !== idsOf(($.props as Props).list) || msg.players === m.players) return m
+        if (msg.key !== idsOf($.props.list) || msg.players === m.players) return m
         return $.set({ ...m, players: msg.players, key: msg.key, error: null })
           .emit(Events.Observed({ players: msg.players }))
       case "Failed":
@@ -365,7 +362,7 @@ export const WatchPage = Html.component({
     }
   },
   subscriptions: ({ model, props }) => {
-    const p = props as Props
+    const p = props
     const ids = idsOf(p.list)
     // Nothing to ask for an empty list. A player added comes with no row: the list's key changes, it is asked again.
     return !p.active || p.list.length === 0 ? [] : [
@@ -378,16 +375,14 @@ export const WatchPage = Html.component({
     ]
   },
   view: (h, m) => {
-    const p = h.props as Props
+    const p = h.props
     if (m.error !== null) {
       return h.div.class("app-page error").children(
         ErrorState(h, { message: errorText(m.error), onRetry: Msg.Retried() })
       )
     }
     // The rows of the list on screen; a player removed just goes (the rows are filtered by the list).
-    const rows = (m.players ?? players(watchQuery(idsOf(p.list))).peek()?.players ?? null) as
-      | ReadonlyArray<ApiPlayer>
-      | null
+    const rows = m.players ?? players(watchQuery(idsOf(p.list))).peek()?.players ?? null
     return h.lazy(watchView, p.list, rows, p.catalog, p.rating)
   }
 })

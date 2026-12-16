@@ -6,9 +6,9 @@ import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Option, Schema, Stream } from "effect"
 import {
   type ApiChampionRef,
-  type ApiPlayer,
-  type ApiRatingInfo,
-  type Catalog,
+  ApiPlayer,
+  ApiRatingInfo,
+  Catalog,
   catalog,
   type ChampionNames,
   championNames,
@@ -26,6 +26,7 @@ import {
 } from "../data/api.ts"
 import { API_ROLE, defaultRating, splitId, toRole } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
+import { typed } from "../data/typed.ts"
 import {
   exportText,
   importText,
@@ -83,11 +84,11 @@ const NOTHING = View.text("")
 
 const Msg = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
-  LoadedCatalog: { catalog: Schema.Any },
-  LoadedRatings: { ratings: Schema.Any },
-  LoadedChampionNames: { names: Schema.Any },
-  LoadedDirectory: { players: Schema.Any },
-  LoadedChampions: { champions: Schema.Any },
+  LoadedCatalog: { catalog: Catalog },
+  LoadedRatings: { ratings: Schema.Array(ApiRatingInfo) },
+  LoadedChampionNames: { names: typed<ChampionNames>() },
+  LoadedDirectory: { players: Schema.Array(ApiPlayer) },
+  LoadedChampions: { champions: typed<ReadonlyArray<ApiChampionRef>>() },
   Failed: { error: ApiError },
   Retried: {},
   OpenedPlayer: { id: Schema.String },
@@ -102,12 +103,12 @@ const Msg = UiSchema.TaggedEnum({
   OpenedMenu: {},
   ClosedMenu: {},
   ToggledWatch: { puuid: Schema.String, riotId: Schema.String },
-  ObservedWatch: { players: Schema.Any },
-  LoadedWatchlist: { list: Schema.Any },
+  ObservedWatch: { players: Schema.Array(ApiPlayer) },
+  LoadedWatchlist: { list: typed<Watchlist>() },
   FocusedWindow: {},
   MarkedSeen: {},
   ExportedWatch: {},
-  PickedImport: { file: Schema.Any },
+  PickedImport: { file: Schema.instanceOf(File) },
   ImportedWatch: { text: Schema.String },
   FailedImport: {},
   ClosedToast: { key: Schema.String }
@@ -202,7 +203,7 @@ const viaStore = <A, M>(f: (store: WatchStore["Service"], args: A) => Effect.Eff
   WatchStore.use((s) => Effect.succeed((args: A) => f(s, args)))
 
 class SaveWatch extends Command.Service<SaveWatch>()("pinkward/SaveWatch", {
-  args: { list: Schema.Any },
+  args: { list: typed<Watchlist>() },
   success: Component.Noop
 }) {
   static readonly layer = this.toLayer(
@@ -297,23 +298,25 @@ const Sheet = Schema.Struct({
   dirty: Schema.Boolean
 })
 
+const Toast = Schema.Struct({ key: Schema.String, text: Schema.String, tone: Schema.Literals(["ok", "error"]) })
+
 const Model = Schema.Struct({
   route: AppRoute,
   /** The search of the last scouting address: a bare `#/` goes back to it. */
-  scoutingSearch: Schema.Any,
+  scoutingSearch: typed<Search>(),
   /** The table has been shown: it stays drawn (parked) behind the other screens. */
   scoutingSeen: Schema.Boolean,
   /** The last sheet or comparison shown: it stays drawn, hidden, while the table shows (see the view). */
   sheet: Schema.NullOr(Sheet),
   period: Schema.String,
-  catalog: Schema.Any,
+  catalog: Schema.NullOr(Catalog),
   /** Null until the API answers (the table's default sort waits for them). */
-  ratings: Schema.Any,
-  championNames: Schema.Any,
+  ratings: Schema.NullOr(Schema.Array(ApiRatingInfo)),
+  championNames: typed<ChampionNames>(),
   /** The most played players: the palette's list and the duo links (not the scouting table). */
-  directory: Schema.Any,
+  directory: Schema.NullOr(Schema.Array(ApiPlayer)),
   /** The champions of the picker, for the table's period and role filter. */
-  champions: Schema.Any,
+  champions: typed<ReadonlyArray<ApiChampionRef>>(),
   /** The Riot IDs the sheets told (the breadcrumb). */
   names: Schema.Record(Schema.String, Schema.String),
   failure: Schema.NullOr(ApiError),
@@ -321,10 +324,10 @@ const Model = Schema.Struct({
   palette: Schema.String,
   menu: Schema.Boolean,
   /** The watchlist (`../data/watch.ts`), as kept in this browser, and the rows the watchlist screen showed last. */
-  watch: Schema.Any,
-  watchRows: Schema.Any,
+  watch: typed<Watchlist>(),
+  watchRows: Schema.NullOr(Schema.Array(ApiPlayer)),
   /** The message at the bottom of the screen: `{ key, text, tone }`, or null. */
-  toast: Schema.Any,
+  toast: Schema.NullOr(Toast),
   toastSeq: Schema.Number
 })
 type Model = typeof Model.Type
@@ -349,8 +352,8 @@ const sheetFor = (m: Model, route: AppRoute): Model["sheet"] =>
 
 /** The rating the watchlist compares: the table's, else the default one. */
 const watchRating = (m: Model) => {
-  const ratings = (m.ratings ?? []) as ReadonlyArray<ApiRatingInfo>
-  const asked = (m.scoutingSearch as Search).rating
+  const ratings = m.ratings ?? []
+  const asked = m.scoutingSearch.rating
   return ratings.some((r) => r.rating === asked) ? asked! : defaultRating(ratings) ?? ""
 }
 
@@ -359,7 +362,7 @@ const watchRating = (m: Model) => {
 const observed = (m: Model, rows: ReadonlyArray<ApiPlayer> | null): Model =>
   rows === null || m.ratings === null
     ? m
-    : { ...m, watch: observe(m.watch as Watchlist, rows, watchRating(m), Date.now()) }
+    : { ...m, watch: observe(m.watch, rows, watchRating(m), Date.now()) }
 
 const toast = (m: Model, text: string, tone: "ok" | "error") => {
   const key = `t${m.toastSeq + 1}`
@@ -442,7 +445,7 @@ const Legal = <M>(h: Html.H<M>) =>
 
 const AppBase = Html.component({
   name: "App",
-  props: Schema.Struct({ route: AppRoute, watch: Schema.Any }),
+  props: Schema.Struct({ route: AppRoute, watch: typed<Watchlist>() }),
   model: Model,
   message: Msg,
   // The route comes back from the address; the rest is reloaded, or the cache's.
@@ -450,7 +453,7 @@ const AppBase = Html.component({
 }).make({
   init: ($) => {
     const route = $.props.route
-    const kept = $.props.watch as Watchlist
+    const kept = $.props.watch
     const watch = startVisit(kept, Date.now())
     const search = searchOfRoute(route)
     const model: Model = {
@@ -499,7 +502,7 @@ const AppBase = Html.component({
         }
         if (onScouting(route)) {
           // A bare `#/` (a link, the sidebar) goes back to the table as it was left, in the period on now.
-          const back = scoutingWith(m.scoutingSearch as Search, m.period)
+          const back = scoutingWith(m.scoutingSearch, m.period)
           return namesTable(back.search) ? $.set(base).run(replace(back)) : $.set(base)
         }
         return $.set(isSheet(route) ? { ...base, sheet: sheetFor(m, route) } : base)
@@ -507,7 +510,7 @@ const AppBase = Html.component({
       case "LoadedCatalog":
         return m.catalog === msg.catalog ? m : $.set({ ...m, catalog: msg.catalog })
       case "LoadedRatings": {
-        const next = observed({ ...m, ratings: msg.ratings }, m.watchRows as ReadonlyArray<ApiPlayer> | null)
+        const next = observed({ ...m, ratings: msg.ratings }, m.watchRows)
         return $.set(next).run(...(next.watch === m.watch ? [] : [SaveWatch.make({ list: next.watch })]))
       }
       case "LoadedChampionNames":
@@ -541,7 +544,7 @@ const AppBase = Html.component({
       case "PickedPeriod":
         // On the table, the period is in its address; elsewhere (a sheet) it is the application's.
         return onScouting(m.route)
-          ? $.run(replace(scoutingWith(m.scoutingSearch as Search, msg.value)))
+          ? $.run(replace(scoutingWith(m.scoutingSearch, msg.value)))
           : $.set({ ...m, period: msg.value })
       case "Named":
         return m.names[msg.puuid] === msg.riotId ? m : $.set({ ...m, names: { ...m.names, [msg.puuid]: msg.riotId } })
@@ -560,7 +563,7 @@ const AppBase = Html.component({
         if (m.palette === "champion") {
           // "champion:<alias>" sets the table's champion filter, "champion:" removes it: through its address.
           const alias = id.slice("champion:".length)
-          const search = { ...(m.scoutingSearch as Search), champion: alias === "" ? undefined : alias }
+          const search = { ...m.scoutingSearch, champion: alias === "" ? undefined : alias }
           return $.set({ ...m, palette: "" }).run(replace(scoutingWith(search, m.period)))
         }
         const picked = id.startsWith("player:") ? id.slice("player:".length) : ""
@@ -580,11 +583,11 @@ const AppBase = Html.component({
       case "ClosedMenu":
         return $.set({ ...m, menu: false })
       case "ToggledWatch": {
-        const watch = toggle(m.watch as Watchlist, msg.puuid, msg.riotId, Date.now())
+        const watch = toggle(m.watch, msg.puuid, msg.riotId, Date.now())
         return $.set({ ...m, watch }).run(SaveWatch.make({ list: watch }))
       }
       case "ObservedWatch": {
-        const rows = msg.players as ReadonlyArray<ApiPlayer>
+        const rows = msg.players
         const next = observed({ ...m, watchRows: rows }, rows)
         return $.set(next).run(...(next.watch === m.watch ? [] : [SaveWatch.make({ list: next.watch })]))
       }
@@ -595,15 +598,15 @@ const AppBase = Html.component({
         // Read from the storage: nothing to write back.
         return JSON.stringify(msg.list) === JSON.stringify(m.watch) ? m : $.set({ ...m, watch: msg.list })
       case "MarkedSeen": {
-        const watch = markSeen(m.watch as Watchlist)
+        const watch = markSeen(m.watch)
         return $.set({ ...m, watch }).run(SaveWatch.make({ list: watch }))
       }
       case "ExportedWatch":
-        return $.run(ExportWatch.make({ text: exportText(m.watch as Watchlist), filename: "pinkward-watchlist.json" }))
+        return $.run(ExportWatch.make({ text: exportText(m.watch), filename: "pinkward-watchlist.json" }))
       case "PickedImport":
-        return msg.file instanceof File ? $.run(ImportWatch.make({ file: msg.file })) : m
+        return $.run(ImportWatch.make({ file: msg.file }))
       case "ImportedWatch": {
-        const result = importText(m.watch as Watchlist, msg.text)
+        const result = importText(m.watch, msg.text)
         if (result === undefined) {
           const tt = toast(m, t("watch.importFailed"), "error")
           return $.set(tt.model).run(tt.dismiss)
@@ -616,11 +619,11 @@ const AppBase = Html.component({
         return $.set(tt.model).run(tt.dismiss)
       }
       case "ClosedToast":
-        return (m.toast as { key: string } | null)?.key === msg.key ? $.set({ ...m, toast: null }) : m
+        return m.toast?.key === msg.key ? $.set({ ...m, toast: null }) : m
     }
   },
   subscriptions: ({ model }) => {
-    const search = model.scoutingSearch as Search
+    const search = model.scoutingSearch
     const role = (API_ROLE as Readonly<Record<string, string>>)[(search.role ?? "").toUpperCase()] ?? ""
     return [
       Router.subscription(AppRoute, model.route, (route) => Msg.ChangedRoute({ route })),
@@ -671,12 +674,12 @@ const AppBase = Html.component({
         Legal(h)
       )
     }
-    const catalogOf = model.catalog as Catalog | null
-    const ratings = model.ratings as ReadonlyArray<ApiRatingInfo> | null
-    const names = model.championNames as ChampionNames
-    const directory = (model.directory ?? []) as ReadonlyArray<ApiPlayer>
-    const watch = model.watch as Watchlist
-    const search = model.scoutingSearch as Search
+    const catalogOf = model.catalog
+    const ratings = model.ratings
+    const names = model.championNames
+    const directory = model.directory ?? []
+    const watch = model.watch
+    const search = model.scoutingSearch
     const nameOf = (id: string) => {
       const known = model.names[id] ?? player(id, { period: model.period, role: "", champion: "" }).peek()?.riot_id
       return known === undefined ? "…" : splitId(known).name
@@ -833,7 +836,7 @@ const AppBase = Html.component({
         props: {
           open: true,
           items: palette === "champion"
-            ? championItems(model.champions as ReadonlyArray<ApiChampionRef>, (search.champion ?? "") !== "")
+            ? championItems(model.champions, (search.champion ?? "") !== "")
             : [...(palette === "go" ? SCREEN_ITEMS() : []), ...playerItems(directory)],
           placeholder: palette === "champion"
             ? t("scouting.champion.placeholder")
@@ -847,8 +850,8 @@ const AppBase = Html.component({
       Toasts(
         h,
         model.toast === null ? [] : [{
-          ...(model.toast as { key: string; text: string; tone: "ok" | "error" }),
-          onClose: Msg.ClosedToast({ key: (model.toast as { key: string }).key })
+          ...model.toast,
+          onClose: Msg.ClosedToast({ key: model.toast.key })
         }]
       )
     )

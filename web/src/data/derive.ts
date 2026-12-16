@@ -234,18 +234,6 @@ export const overviewSeries = (
   )
 })
 
-/** The pizza of one category: all its metrics with a percentile. */
-export const pizzaSeries = (name: string, es: ReadonlyArray<Entry>, category: string): Series => ({
-  player: name,
-  // More than this many slices and the labels collide: the flagship metrics first, the rest in the list below.
-  values: es.filter((e) => e.m.category === category && e.pct !== null)
-    .sort((a, b) => Number(b.m.featured) - Number(a.m.featured)).slice(0, PIZZA_SLICES)
-    .sort((a, b) => es.indexOf(a) - es.indexOf(b)).map((e) => metricOf(e))
-})
-
-/** The most slices of a category pizza. */
-const PIZZA_SLICES = 12
-
 /** The metrics that count as strengths or weaknesses, best first. */
 export const ranked = (es: ReadonlyArray<Entry>) =>
   es.flatMap((e) => (e.pct === null || e.neutral ? [] : [{ e, pct: e.pct }])).sort((a, b) => b.pct - a.pct)
