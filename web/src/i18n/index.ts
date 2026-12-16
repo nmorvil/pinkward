@@ -58,27 +58,47 @@ const areasOf = async (folder: string) => {
   )
   return Object.assign({}, ...shards.flatMap((module) => Object.values(module))) as Record<string, string>
 }
-const areaPromises = new Map<string, Promise<void>>()
-const loadedAreas = new Set<string>()
+const loadedAreas = new Map<string, Record<string, string>>()
+const appliedAreas = new WeakSet<Language>()
+const areaPromises = new Map<string, Promise<Record<string, string>>>()
 
-/** Loads the showcase and two-dimensional chart texts (only the screens that use them need them). A language without
- * them falls back to English. */
-export const loadMessageAreas = (): Promise<void> => {
-  const folder = currentFolder
-  if (loadedAreas.has(folder)) return Promise.resolve()
+const loadAreas = (folder: string): Promise<Record<string, string>> => {
+  const loaded = loadedAreas.get(folder)
+  if (loaded !== undefined) return Promise.resolve(loaded)
   let promise = areaPromises.get(folder)
   if (promise === undefined) {
-    promise = Promise.all([areasOf("en"), folder === "en" ? {} : areasOf(folder)]).then(([fallback, own]) => {
-      loadedAreas.add(folder)
-      Object.assign(current.messages as Record<string, string>, fallback, own)
-    }).finally(() => areaPromises.delete(folder))
+    promise = Promise.all([areasOf("en"), folder === "en" ? {} : areasOf(folder)])
+      .then(([fallback, own]) => {
+        const areas = { ...fallback, ...own }
+        loadedAreas.set(folder, areas)
+        return areas
+      })
+      .finally(() => areaPromises.delete(folder))
     areaPromises.set(folder, promise)
   }
   return promise
 }
 
+const applyAreas = (folder: string, areas: Record<string, string>) => {
+  if (currentFolder !== folder || appliedAreas.has(current)) return
+  current = { ...current, messages: { ...current.messages, ...areas } }
+  appliedAreas.add(current)
+}
+
+/** Loads the showcase and two-dimensional chart texts (only the screens that use them need them). A language without
+ * them falls back to English. */
+export const loadMessageAreas = (): Promise<void> => {
+  const folder = currentFolder
+  const loaded = loadedAreas.get(folder)
+  if (loaded !== undefined) {
+    applyAreas(folder, loaded)
+    return Promise.resolve()
+  }
+  return loadAreas(folder).then((areas) => applyAreas(folder, areas))
+}
+
 /** Whether `key` is in the dictionary, for a runtime key such as a metric's unit. */
-export const hasKey = (key: string): key is PlainKey => key in en.messages
+export const hasKey = (key: string): key is PlainKey => key in current.messages || key in en.messages
 
 /** The text for `key`, with its placeholders filled. */
 export const t = <K extends Key>(key: K, ...args: Args<K>): string => {
@@ -111,12 +131,14 @@ export const date = (d: Date | number, options: Intl.DateTimeFormatOptions = { d
 }
 
 const ordinals = new Map<string, Intl.PluralRules>()
+type OrdinalKey = Extract<Key, `ordinal.${string}`>
+const ordinalKey = (rule: Intl.LDMLPluralRule): OrdinalKey =>
+  rule === "one" || rule === "two" || rule === "few" ? `ordinal.${rule}` : "ordinal.other"
 /** An ordinal rank for percentiles: "84th" in English, "84e" in French (the suffix lives in the dictionary). */
 export const ordinal = (n: number) => {
   let rules = ordinals.get(current.locale)
   if (rules === undefined) {
     ordinals.set(current.locale, rules = new Intl.PluralRules(current.locale, { type: "ordinal" }))
   }
-  const rule = rules.select(n)
-  return t(`ordinal.${rule}` as Key & `ordinal.${string}`, { n: num(n) } as never)
+  return t(ordinalKey(rules.select(n)), { n: num(n) })
 }

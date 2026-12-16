@@ -108,7 +108,7 @@ describe("Api transport", () => {
     return Effect.gen(function*() {
       const e = yield* Effect.flip(player("bad", { period: "30", role: "", champion: "" }).fetch)
       expect(e._tag).toBe("DecodeError")
-      expect(errorText(e)).toContain("/api/players/bad")
+      expect(errorText(e)).toBe("Unexpected answer from the server")
     }).pipe(Effect.provide(api.layer))
   })
 
@@ -120,7 +120,7 @@ describe("Api transport", () => {
     )
     return Effect.gen(function*() {
       const http = yield* Effect.flip(player("x", { period: "30", role: "", champion: "" }).fetch)
-      expect(errorText(http)).toBe("500 /api/players/x?period=30&role=&champion=")
+      expect(errorText(http)).toBe("Server error (500)")
       const net = yield* Effect.flip(player("down", { period: "30", role: "", champion: "" }).fetch)
       expect(net._tag).toBe("NetworkError")
     }).pipe(Effect.provide(api.layer))

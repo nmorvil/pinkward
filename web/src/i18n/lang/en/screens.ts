@@ -138,6 +138,7 @@ export const screens = {
   "watch.export": "Export",
   "watch.import": "Import",
   "watch.imported": "Players added to the watchlist: {n}",
+  "watch.importedDropped": "Players added to the watchlist: {n} ({dropped} skipped)",
   "watch.importFailed": "This file is not a Pinkward watchlist",
   "watch.table": "Watched players",
   "watch.col.lp": "± LP",

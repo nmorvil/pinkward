@@ -135,7 +135,10 @@ const ask = (path: string, decode: Decode): Effect.Effect<Entry, ApiError, Api> 
     // A 304 only answers a request that sent the ETag of a kept answer.
     if (answer === undefined) return remember(path, prev!)
     return remember(path, { etag: answer.etag, value: yield* decode(answer.body) })
-  })
+  }).pipe(
+    // The screens show a plain sentence (`errorText`); the detail is for whoever opens the console.
+    Effect.tapError((e) => Effect.logWarning(`${path}: ${e._tag}`, e))
+  )
 
 /** A request on the wire, shared by everyone who asks the same address; cut when nobody waits any more. */
 interface Flight {
@@ -303,30 +306,22 @@ export interface ChampionNames {
 export const EMPTY_CHAMPION_NAMES: ChampionNames = { byAlias: new Map(), byId: new Map() }
 
 const decodeSummary = Schema.decodeUnknownEffect(Schema.Array(ChampionSummary))
-let names: Promise<ChampionNames> | undefined
+const loadChampionNames: Effect.Effect<ChampionNames, never, Api> = Api.use((api) => api.championSummary).pipe(
+  Effect.flatMap(decodeSummary),
+  Effect.map((all): ChampionNames => {
+    const list = all.filter((c) => c.id > 0)
+    return {
+      byAlias: new Map(list.map((c) => [c.alias, c.name])),
+      byId: new Map(list.map((c) => [c.id, c.name]))
+    }
+  }),
+  Effect.catch(() => Effect.succeed(EMPTY_CHAMPION_NAMES))
+)
 /**
  * The champions' display names ("Wukong" for "MonkeyKing"), asked once a session; empty when Community Dragon does
  * not answer (the screens fall back to Riot's names).
  */
-export const championNames: Effect.Effect<ChampionNames, never, Api> = Effect.flatMap(
-  Effect.context<Api>(),
-  (context) =>
-    Effect.promise(() =>
-      names ??= Effect.runPromiseWith(context)(
-        Api.use((api) => api.championSummary).pipe(
-          Effect.flatMap(decodeSummary),
-          Effect.map((all): ChampionNames => {
-            const list = all.filter((c) => c.id > 0)
-            return {
-              byAlias: new Map(list.map((c) => [c.alias, c.name])),
-              byId: new Map(list.map((c) => [c.id, c.name]))
-            }
-          }),
-          Effect.catch(() => Effect.succeed(EMPTY_CHAMPION_NAMES))
-        )
-      )
-    )
-)
+export const championNames: Effect.Effect<ChampionNames, never, Api> = Effect.runSync(Effect.cached(loadChampionNames))
 
 /** The name a champion is shown under; Riot's name when Community Dragon has none (or has not answered). */
 export const championDisplayName = (
