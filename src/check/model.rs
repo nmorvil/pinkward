@@ -22,9 +22,11 @@ const MODEL_KEYS: [&str; 9] = [
 ];
 const FIT_ONLY_KEYS: [&str; 5] = ["target", "keys", "l2", "max_rows", "refit_growth"];
 /// Tables the engine writes itself: a model of that name would be overwritten, or overwrite them.
-const RESERVED: [&str; 16] = [
+const RESERVED: [&str; 21] = [
     "metric_catalog",
+    "metric_i18n",
     "metric_values",
+    "metric_profile",
     "metric_player",
     "metric_reference",
     "player_champion_metric",
@@ -37,8 +39,11 @@ const RESERVED: [&str; 16] = [
     "player_period",
     "player_rating",
     "rating_catalog",
+    "rating_i18n",
     "rating_weights",
     "rating_settings",
+    "category_catalog",
+    "category_i18n",
 ];
 const RESERVED_PREFIXES: [&str; 2] = ["riot_", "_state_"];
 
@@ -230,5 +235,104 @@ pub(super) fn check_cycles(models: &[Source], problems: &mut Vec<Problem>) {
             line: line_of_word(&models[first].text, &models[next].name),
             message: format!("dependency cycle: {}", names.join(" -> ")),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    /// Persistent tables (`CREATE OR REPLACE TABLE`, `CREATE TABLE [IF NOT EXISTS]`) named in SQL sources.
+    fn created_tables(text: &str) -> Vec<String> {
+        let mut out = vec![];
+        let mut rest = text;
+        while let Some(pos) = rest.find("CREATE ") {
+            rest = &rest[pos + "CREATE ".len()..];
+            let mut tokens = rest.split_whitespace();
+            let mut name = None;
+            for tok in tokens.by_ref() {
+                match tok {
+                    "OR" | "REPLACE" => {}
+                    "TEMP" | "TEMPORARY" => break,
+                    "TABLE" => {
+                        let mut next = tokens.next();
+                        if next == Some("IF") {
+                            next = if tokens.next() == Some("NOT")
+                                && tokens.next() == Some("EXISTS")
+                            {
+                                tokens.next()
+                            } else {
+                                None
+                            };
+                        }
+                        if let Some(tok) = next {
+                            let table = tok
+                                .trim_matches(|c| c == '"' || c == '`')
+                                .split(['(', ')', ';', ','])
+                                .next()
+                                .unwrap_or_default();
+                            if !table.is_empty() {
+                                name = Some(table.to_string());
+                            }
+                        }
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+            let is_engine_table = |name: &str| {
+                !name.starts_with('_') && !name.starts_with("riot_") && !name.contains('{')
+            };
+            if let Some(name) = name.filter(|n| is_engine_table(n)) {
+                out.push(name);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn reserved_lists_every_table_the_engine_creates() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let p = entry.unwrap().path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = vec![src.join("ratings.rs"), src.join("texts.rs")];
+        let mut metrics = vec![];
+        walk(&src.join("metrics"), &mut metrics);
+        metrics.sort();
+        // Test fixtures use throwaway tables of their own.
+        files.extend(metrics.into_iter().filter(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            name != "tests.rs" && name != "fixture.rs"
+        }));
+        let mut created = vec![];
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for name in created_tables(&text) {
+                assert!(
+                    RESERVED.contains(&name.as_str()),
+                    "{} creates `{name}`, which is not in RESERVED",
+                    file.display()
+                );
+                created.push(name);
+            }
+        }
+        assert!(
+            created.contains(&"metric_values".to_string()),
+            "{created:#?}"
+        );
+        assert!(created.contains(&"rating_i18n".to_string()), "{created:#?}");
+        assert!(
+            created.contains(&"category_i18n".to_string()),
+            "{created:#?}"
+        );
     }
 }

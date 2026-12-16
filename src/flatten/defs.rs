@@ -165,3 +165,27 @@ pub(super) fn join(a: Kind, b: Kind) -> Kind {
         _ => Str,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_indices_match_defs() {
+        let expected = [
+            (MATCHES, "riot_matches"),
+            (PARTICIPANTS, "riot_participants"),
+            (TEAMS, "riot_teams"),
+            (FRAMES, "riot_frames"),
+            (EVENTS, "riot_events"),
+            (KILL_DAMAGE, "riot_kill_damage"),
+            (LEAGUE, "riot_league"),
+            (ACCOUNTS, "riot_accounts"),
+            (ITEMS, "riot_items"),
+        ];
+        assert_eq!(DEFS.len(), expected.len());
+        for (i, name) in expected {
+            assert_eq!(DEFS[i].name, name);
+        }
+    }
+}

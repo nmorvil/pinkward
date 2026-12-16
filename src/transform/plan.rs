@@ -21,21 +21,26 @@ pub(crate) enum Outcome {
 /// What the models are made of, worked out once per pass.
 pub(super) struct Plan<'a> {
     pub(super) models: &'a [Model],
+    pub(super) of: Vec<ModelPlan>,
+}
+
+/// Everything the plan knows about one model.
+pub(super) struct ModelPlan {
     /// Comment-free SQL.
-    pub(super) sql: Vec<String>,
-    pub(super) view: Vec<bool>,
+    pub(super) sql: String,
+    pub(super) view: bool,
     /// `unique_key` of the incremental models (fitted models are always complete).
-    pub(super) key: Vec<Option<String>>,
+    pub(super) key: Option<String>,
     /// Keyed by a key that spans lots (`player_id`): the keys of the new lots are computed again from all their rows.
-    pub(super) partition: Vec<bool>,
+    pub(super) partition: bool,
     /// Everything whose content feeds the model: the models it names, and, through the views among them, what they name.
-    pub(super) feeds: Vec<BTreeSet<usize>>,
+    pub(super) feeds: BTreeSet<usize>,
     /// Flat tables read by the model or by the views it reads.
-    pub(super) riot_sources: Vec<BTreeSet<usize>>,
+    pub(super) riot_sources: BTreeSet<usize>,
     /// Flat tables anywhere upstream (through tables too).
-    pub(super) riot_closure: Vec<BTreeSet<usize>>,
+    pub(super) riot_closure: BTreeSet<usize>,
     /// Some incremental model reads it (through views or not).
-    pub(super) watched: Vec<bool>,
+    pub(super) watched: bool,
 }
 
 impl<'a> Plan<'a> {
@@ -99,11 +104,11 @@ impl<'a> Plan<'a> {
                 }
             }
         }
-        let partition = key
+        let partition: Vec<bool> = key
             .iter()
             .map(|k| k.as_deref().is_some_and(|k| !keys::per_lot(k)))
             .collect();
-        let sql = models
+        let sql: Vec<String> = models
             .iter()
             .map(|m| {
                 strip_sql(&m.sql, false)
@@ -112,28 +117,35 @@ impl<'a> Plan<'a> {
                     .to_string()
             })
             .collect();
-        Ok(Plan {
-            models,
-            sql,
-            view,
-            key,
-            partition,
-            feeds,
-            riot_sources,
-            riot_closure,
-            watched,
-        })
+        let mut of = Vec::with_capacity(n);
+        for (i, sql) in sql.into_iter().enumerate() {
+            of.push(ModelPlan {
+                sql,
+                view: view[i],
+                key: key[i].take(),
+                partition: partition[i],
+                feeds: std::mem::take(&mut feeds[i]),
+                riot_sources: std::mem::take(&mut riot_sources[i]),
+                riot_closure: std::mem::take(&mut riot_closure[i]),
+                watched: watched[i],
+            });
+        }
+        Ok(Plan { models, of })
     }
 
     /// Changes when the SQL, a param, or the SQL of a view it reads changes: the model must then be rebuilt from every lot.
     pub(super) fn fingerprint(&self, i: usize, cfg: &Config) -> String {
-        let mut views: Vec<(&str, &str)> = self.feeds[i]
+        let mut views: Vec<(&str, &str)> = self.of[i]
+            .feeds
             .iter()
-            .filter(|&&d| self.view[d])
-            .map(|&d| (self.models[d].name.as_str(), self.sql[d].as_str()))
+            .filter(|&&d| self.of[d].view)
+            .map(|&d| (self.models[d].name.as_str(), self.of[d].sql.as_str()))
             .collect();
         views.sort();
-        let fp = format!("{:016x}", hash_of((&self.sql[i], cfg.params_sig(), views)));
+        let fp = format!(
+            "{:016x}",
+            hash_of((&self.of[i].sql, cfg.params_sig(), views))
+        );
         if self.arrival(i, cfg.storage.arrival) {
             format!("{fp}-arrival")
         } else {
@@ -158,9 +170,9 @@ impl<'a> Plan<'a> {
                 for (n, &j) in &names {
                     if ids.contains(n) {
                         set.insert(j);
-                        if self.view[j] {
-                            set.extend(self.feeds[j].iter().copied());
-                            raw |= !self.riot_sources[j].is_empty();
+                        if self.of[j].view {
+                            set.extend(self.of[j].feeds.iter().copied());
+                            raw |= !self.of[j].riot_sources.is_empty();
                         }
                     }
                 }
@@ -170,9 +182,10 @@ impl<'a> Plan<'a> {
                 };
                 for j in set {
                     let name = self.models[j].name.clone();
-                    if self.view[j] {
-                        d.views.push(format!("{name}: {}", self.sql[j]));
-                    } else if let Some(k) = &self.key[j] {
+                    let mp = &self.of[j];
+                    if mp.view {
+                        d.views.push(format!("{name}: {}", mp.sql));
+                    } else if let Some(k) = &mp.key {
                         d.incremental.push((name, k.clone()));
                     } else {
                         d.complete.push(name);
@@ -190,8 +203,8 @@ impl<'a> Plan<'a> {
             let ids = references(&m.sql);
             out.extend((0..DEFS.len()).filter(|&t| ids.contains(&DEFS[t].name.to_lowercase())));
             for (j, model) in self.models.iter().enumerate() {
-                if self.view[j] && ids.contains(&model.name.to_lowercase()) {
-                    out.extend(self.riot_sources[j].iter().copied());
+                if self.of[j].view && ids.contains(&model.name.to_lowercase()) {
+                    out.extend(self.of[j].riot_sources.iter().copied());
                 }
             }
         }
@@ -201,16 +214,17 @@ impl<'a> Plan<'a> {
     /// Incremental models whose tables the incremental model `i` reads: the ones keyed like it is (by lot, or by a
     /// key that spans lots).
     pub(super) fn incremental_upstream(&self, i: usize) -> Vec<usize> {
-        self.feeds[i]
+        self.of[i]
+            .feeds
             .iter()
             .copied()
-            .filter(|&d| self.key[d].is_some() && self.partition[d] == self.partition[i])
+            .filter(|&d| self.of[d].key.is_some() && self.of[d].partition == self.of[i].partition)
             .collect()
     }
 
     /// The table carries `_arrival`: an incremental model keyed by lot, with `[storage] arrival`.
     pub(super) fn arrival(&self, i: usize, on: bool) -> bool {
-        on && self.key[i].is_some() && !self.partition[i]
+        on && self.of[i].key.is_some() && !self.of[i].partition
     }
 }
 
