@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 fn page(db: &Db, query: &str) -> Value {
     let q: PlayersQuery = serde_urlencoded_like(query);
-    db.with(|c| players_page(c, &q)).unwrap()
+    db.read(|c| players_page(c, &q)).unwrap()
 }
 
 /// Minimal `a=b&c=d` parser (no escapes): the fixture queries are plain.
@@ -54,7 +54,7 @@ fn detail(db: &Db, period: &str, role: &str, champion: &str) -> Value {
         role: opt(role),
         champion: opt(champion),
     };
-    db.with(|c| player_detail_with(c, "a", &q))
+    db.read(|c| player_detail_with(c, "a", &q))
         .unwrap()
         .unwrap()
 }
@@ -70,9 +70,9 @@ fn ratings_in_the_catalog_the_list_and_the_detail() {
         rating("s", "[weights]\nm = 1"),
     ]);
     // metrics carry their abbreviated label (the label when the file has none)
-    let metrics = db.with(metric_catalog).unwrap();
+    let metrics = db.read(metric_catalog).unwrap();
     assert_eq!(metrics[0]["short"], metrics[0]["label"]);
-    let cat = db.with(rating_catalog).unwrap();
+    let cat = db.read(rating_catalog).unwrap();
     assert_eq!(cat.as_array().unwrap().len(), 2);
     assert_eq!(cat[0]["label"], "R");
     assert_eq!(cat[0]["weights"]["common"], json!({ "m": 1.0 }));
@@ -125,7 +125,7 @@ fn ratings_in_the_catalog_the_list_and_the_detail() {
     // unknown rating
     let q = serde_urlencoded_like("sort=rating:zzz");
     assert!(db
-        .with(|c| players_page(c, &q))
+        .read(|c| players_page(c, &q))
         .unwrap_err()
         .downcast_ref::<BadRequest>()
         .is_some());
@@ -188,7 +188,7 @@ fn request_values_are_bound_as_parameters() {
         champion: None,
     };
     let d = db
-        .with(|c| player_detail_with(c, "a", &q))
+        .read(|c| player_detail_with(c, "a", &q))
         .unwrap()
         .unwrap();
     assert_eq!(d["metrics"], json!([]));
@@ -200,18 +200,18 @@ fn request_values_are_bound_as_parameters() {
         champion: Some(trapped_champion.to_string()),
     };
     let d = db
-        .with(|c| player_detail_with(c, "a", &q))
+        .read(|c| player_detail_with(c, "a", &q))
         .unwrap()
         .unwrap();
     assert_eq!(d["metrics"], json!([]));
 
     assert!(db
-        .with(|c| player_detail_with(c, trapped_puuid, &DetailQuery::default()))
+        .read(|c| player_detail_with(c, trapped_puuid, &DetailQuery::default()))
         .unwrap()
         .is_none());
 
     let players: i64 = db
-        .with(|c| Ok(c.query_row("SELECT count(*) FROM players", [], |r| r.get(0))?))
+        .read(|c| Ok(c.query_row("SELECT count(*) FROM players", [], |r| r.get(0))?))
         .unwrap();
     assert_eq!(players, 3);
 }
@@ -225,7 +225,7 @@ fn readers_are_not_held_up_by_the_writer() {
     let writer = {
         let db = db.clone();
         std::thread::spawn(move || {
-            db.with(|c| {
+            db.write(|c| {
                 c.execute_batch("CREATE OR REPLACE TABLE late AS SELECT 1 AS x")?;
                 started_tx.send(()).unwrap();
                 // the writer keeps its lock until the reader is done: a reader that needed it would wait here

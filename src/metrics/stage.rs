@@ -114,7 +114,7 @@ const OUTPUTS: [&str; 10] = [
 pub fn build(db: &Db, metrics: &[Metric]) -> Result<()> {
     build_stage(db, metrics, None, &BTreeSet::new())?;
     // Without the ratings stage, the list of players has no rating.
-    db.with(|c| player_list(c, NO_SCORES, false))
+    db.write(|c| player_list(c, NO_SCORES, false))
 }
 
 /// The scores of `player_list` when there is no rating.
@@ -147,7 +147,7 @@ pub fn build_stage(
     stage: Option<&Stage>,
     rated: &BTreeSet<String>,
 ) -> Result<StageOut> {
-    db.with(|conn| {
+    db.write(|conn| {
         let started = Instant::now();
         let mut out = StageOut::default();
         let periods = periods(conn)?;

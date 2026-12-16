@@ -228,7 +228,7 @@ pub fn run(cfg: &Config, db: &Db, dry_run: bool) -> Result<()> {
     let riot = cfg.riot_dir();
     let tiers = kept_tiers(cfg);
     state_tables(db)?;
-    db.with(|conn| {
+    db.write(|conn| {
         crate::db::spill_to(conn, &cfg.storage.dir.join("tmp"))?;
         conn.execute_batch(&format!(
             "SET memory_limit = {}; SET preserve_insertion_order = true;
@@ -391,7 +391,7 @@ mod tests {
     }
 
     fn mark_listed(db: &Db, tiers: &[&str]) {
-        db.with(|c| {
+        db.write(|c| {
             for t in tiers {
                 c.execute(
                     "INSERT OR REPLACE INTO _state_leagues VALUES (?, 1, 1, 1)",
@@ -405,7 +405,7 @@ mod tests {
 
     fn flat_ids(db: &Db, dir: &Path, table: &str) -> Vec<String> {
         let riot = dir.join("riot");
-        db.with(|c| {
+        db.write(|c| {
             riot_views(c, &riot, &list_lots(&riot))?;
             let mut st = c.prepare(&format!("SELECT DISTINCT match_id FROM {table} ORDER BY 1"))?;
             let rows = st.query_map([], |r| r.get::<_, String>(0))?;
@@ -419,7 +419,7 @@ mod tests {
         let (dir, cfg, db) = setup("criterion");
         mark_listed(&db, &["MASTER", "DIAMOND"]);
         // Models as the transform engine leaves them: an incremental one, a complete one, a fit.
-        db.with(|c| {
+        db.write(|c| {
             c.execute_batch(
                 "CREATE TABLE _state_models(model VARCHAR PRIMARY KEY, fingerprint VARCHAR);
                  CREATE TABLE _state_lots(model VARCHAR, lot VARCHAR, PRIMARY KEY (model, lot));
@@ -464,7 +464,7 @@ mod tests {
                 .unwrap()
                 .any(|e| e.unwrap().path().extension().is_some_and(|x| x == "tmp"))
         );
-        db.with(|c| {
+        db.read(|c| {
             let pruned: Vec<String> = c
                 .prepare("SELECT match_id FROM _state_pruned ORDER BY 1")?
                 .query_map([], |r| r.get(0))?
@@ -500,7 +500,7 @@ mod tests {
         run(&cfg, &db, false).unwrap();
         assert_eq!(files(&dir), files_once);
         let gen: i64 = db
-            .with(|c| {
+            .read(|c| {
                 Ok(
                     c.query_row("SELECT gen FROM _state_gen WHERE model = 'inc'", [], |r| {
                         r.get(0)

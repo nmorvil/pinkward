@@ -33,7 +33,7 @@ pub fn db() -> Db {
             format!("('{m}', '{p}', 100, make_timestamp(epoch_us(get_current_timestamp())) - INTERVAL '{d} days', {}, '{c}', 'JUNGLE', true, 2, 1, 3, '{}#1')", if *c == "Nidalee" { 1 } else { 2 }, p.to_uppercase())
         })
         .collect();
-    db.with(|c| {
+    db.write(|c| {
         c.execute_batch(&format!(
             "CREATE TABLE stg_participants AS SELECT pw_match_key(match_id) AS match_key, pw_player_id(puuid) AS player_id, * FROM (VALUES {}) t(match_id, puuid, team_id, game_start, champion_id, champion_name, role, win, kills, deaths, assists, riot_id);
              CREATE TABLE players AS SELECT pw_player_id(puuid) AS player_id, * FROM (VALUES

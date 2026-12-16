@@ -343,7 +343,7 @@ mod tests {
 
     fn page(db: &Db, query: &str) -> Value {
         let q: PlayersQuery = serde_urlencoded_like(query);
-        db.with(|c| players_page(c, &q)).unwrap()
+        db.read(|c| players_page(c, &q)).unwrap()
     }
 
     /// Minimal `a=b&c=d` parser (no escapes): the fixture queries are plain.
@@ -435,7 +435,7 @@ mod tests {
         // errors are the client's
         let bad = |q: &str| {
             let q = serde_urlencoded_like(q);
-            db.with(|c| players_page(c, &q))
+            db.read(|c| players_page(c, &q))
                 .unwrap_err()
                 .downcast_ref::<BadRequest>()
                 .is_some()
@@ -483,7 +483,7 @@ mod tests {
                 period: opt(period),
                 role: opt(role),
             };
-            db.with(|c| champions_played(c, &q)).unwrap()
+            db.read(|c| champions_played(c, &q)).unwrap()
         };
         assert_eq!(
             list("", ""),

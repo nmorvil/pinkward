@@ -34,10 +34,16 @@ fn now_us() -> i64 {
     Utc::now().timestamp_micros()
 }
 
+/// Runs a synchronous database helper on the blocking pool: the writer lock may be held by a transform pass, and
+/// waiting for it on a tokio worker would stall the API sharing the runtime.
+async fn offload<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(f).await?
+}
+
 pub(crate) fn init_state(cfg: &Config, db: &Db) -> Result<HashSet<String>> {
     state_tables(db)?;
     adopt_flat_matches(cfg, db)?;
-    db.with(|c| {
+    db.read(|c| {
         let mut stmt = c.prepare("SELECT match_id FROM _state_matches")?;
         let ids = stmt
             .query_map([], |r| r.get::<_, String>(0))?
@@ -67,7 +73,7 @@ fn adopt_flat_matches(cfg: &Config, db: &Db) -> Result<()> {
         return Ok(());
     }
     let glob = crate::sql::lit(&format!("{}/*/*.parquet", dir.display()));
-    db.with(|c| {
+    db.state(|c| {
         let flat: i64 = c.query_row(
             &format!(
                 "SELECT coalesce(sum(num_rows), 0)::BIGINT FROM parquet_file_metadata({glob})"
@@ -97,7 +103,7 @@ fn adopt_flat_matches(cfg: &Config, db: &Db) -> Result<()> {
 }
 
 pub(crate) fn state_tables(db: &Db) -> Result<()> {
-    db.with(|c| {
+    db.state(|c| {
         c.execute_batch(
             "CREATE TABLE IF NOT EXISTS _state_players(riot_id VARCHAR PRIMARY KEY, puuid VARCHAR, resolved_at TIMESTAMP);
              CREATE TABLE IF NOT EXISTS _state_matches(match_id VARCHAR PRIMARY KEY, collected_at TIMESTAMP, lot VARCHAR);
@@ -111,7 +117,7 @@ pub(crate) fn state_tables(db: &Db) -> Result<()> {
 
 /// Writes the flattened batch as one Parquet lot per table (`riot/<table>/date=<day>/lot-<ts>.parquet`),
 /// then records `matches` as collected: after a crash in between, the next pass adopts them (`adopt_flat_matches`).
-fn flush(cfg: &Config, db: &Db, batch: &mut Batch, matches: &mut Vec<String>) -> Result<()> {
+async fn flush(cfg: &Config, db: &Db, batch: &mut Batch, matches: &mut Vec<String>) -> Result<()> {
     if batch.is_empty() && matches.is_empty() {
         return Ok(());
     }
@@ -119,18 +125,21 @@ fn flush(cfg: &Config, db: &Db, batch: &mut Batch, matches: &mut Vec<String>) ->
     let name = format!("lot-{}.parquet", now.format("%Y%m%dT%H%M%S%3f"));
     let day = now.format("%Y-%m-%d").to_string();
     let files = batch.write(&cfg.riot_dir(), &day, &name)?;
-    db.with(|c| {
+    let name_db = name.clone();
+    let matches_db = matches.clone();
+    db.state_async(move |c| {
         crate::db::transaction(c, || {
             let mut st = c.prepare(
                 "INSERT OR IGNORE INTO _state_matches VALUES (?, CAST(? AS TIMESTAMP), ?)",
             )?;
             let ts = now_ts();
-            for m in matches.iter() {
-                st.execute(params![m, ts, name])?;
+            for m in matches_db.iter() {
+                st.execute(params![m, ts, name_db])?;
             }
             Ok(())
         })
-    })?;
+    })
+    .await?;
     tracing::info!(
         "lot {name} written ({} matches, {} files)",
         matches.len(),
@@ -141,8 +150,9 @@ fn flush(cfg: &Config, db: &Db, batch: &mut Batch, matches: &mut Vec<String>) ->
     Ok(())
 }
 
-fn cached_puuid(db: &Db, riot_id: &str) -> Result<Option<String>> {
-    db.with(|c| {
+async fn cached_puuid(db: &Db, riot_id: &str) -> Result<Option<String>> {
+    let riot_id = riot_id.to_string();
+    db.read_async(move |c| {
         let mut stmt = c.prepare("SELECT puuid FROM _state_players WHERE riot_id = ?")?;
         let mut rows = stmt.query(params![riot_id])?;
         Ok(match rows.next()? {
@@ -150,18 +160,20 @@ fn cached_puuid(db: &Db, riot_id: &str) -> Result<Option<String>> {
             None => None,
         })
     })
+    .await
 }
 
 /// Data Dragon item list of the latest game version, flattened to `riot_items`, only when that version
 /// has not been collected yet. Static data: no API key and no rate limit. Returns the version when it was new.
 pub async fn refresh_items(cfg: &Config, db: &Db) -> Result<Option<String>> {
     const BASE: &str = "https://ddragon.leagueoflegends.com";
-    db.with(|c| {
+    db.state_async(|c| {
         c.execute_batch(
             "CREATE TABLE IF NOT EXISTS _state_items(version VARCHAR PRIMARY KEY, collected_at TIMESTAMP, lot VARCHAR)",
         )?;
         Ok(())
-    })?;
+    })
+    .await?;
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .user_agent("pinkward")
@@ -177,13 +189,16 @@ pub async fn refresh_items(cfg: &Config, db: &Db) -> Result<Option<String>> {
     let Some(version) = versions.into_iter().next() else {
         return Ok(None);
     };
-    let known = db.with(|c| {
-        Ok(c.query_row(
-            "SELECT count(*) FROM _state_items WHERE version = ?",
-            [&version],
-            |r| r.get::<_, i64>(0),
-        )? > 0)
-    })?;
+    let version_q = version.clone();
+    let known = db
+        .read_async(move |c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM _state_items WHERE version = ?",
+                [&version_q],
+                |r| r.get::<_, i64>(0),
+            )? > 0)
+        })
+        .await?;
     if known {
         return Ok(None);
     }
@@ -201,13 +216,15 @@ pub async fn refresh_items(cfg: &Config, db: &Db) -> Result<Option<String>> {
     let name = format!("items-{version}-{}.parquet", now.format("%Y%m%dT%H%M%S%3f"));
     let day = now.format("%Y-%m-%d").to_string();
     batch.write(&cfg.riot_dir(), &day, &name)?;
-    db.with(|c| {
+    let version_db = version.clone();
+    db.state_async(move |c| {
         c.execute(
             "INSERT OR IGNORE INTO _state_items VALUES (?, CAST(? AS TIMESTAMP), ?)",
-            params![version, now_ts(), name],
+            params![version_db, now_ts(), name],
         )?;
         Ok(())
-    })?;
+    })
+    .await?;
     tracing::info!("items of Data Dragon {version} written");
     Ok(Some(version))
 }
@@ -232,9 +249,11 @@ pub async fn run_once(cfg: &Config, db: &Db) -> Result<()> {
     if let Err(e) = refresh_items(cfg, db).await {
         tracing::warn!("Data Dragon items not refreshed: {e:#}");
     }
-    let forgotten = forget::load(db)?;
+    let db_bg = db.clone();
+    let forgotten = offload(move || forget::load(&db_bg)).await?;
     let riot = Riot::new(cfg)?;
-    let mut seen = init_state(cfg, db)?;
+    let (cfg_bg, db_bg) = (cfg.clone(), db.clone());
+    let mut seen = offload(move || init_state(&cfg_bg, &db_bg)).await?;
     let started = Instant::now();
     let pass_start = Utc::now().timestamp();
     let since = pass_start - i64::from(cfg.collect.history_days) * 86_400;
@@ -261,10 +280,13 @@ pub async fn run_once(cfg: &Config, db: &Db) -> Result<()> {
             .filter(|p| !forgotten.puuid(p))
             .collect();
         let in_leagues = apex.len();
-        let crawl: Vec<String> = crawl_candidates(cfg, db, cfg.collect.crawl_per_pass, &apex)?
-            .into_iter()
-            .filter(|p| !forgotten.puuid(p))
-            .collect();
+        let (cfg_bg, db_bg, apex_bg) = (cfg.clone(), db.clone(), apex.clone());
+        let crawl: Vec<String> =
+            offload(move || crawl_candidates(&cfg_bg, &db_bg, cfg_bg.collect.crawl_per_pass, &apex_bg))
+                .await?
+                .into_iter()
+                .filter(|p| !forgotten.puuid(p))
+                .collect();
         let crawled = crawl.len();
         targets.extend(apex.into_iter().chain(crawl).map(Target::Puuid));
         let total = targets.len();
@@ -273,7 +295,8 @@ pub async fn run_once(cfg: &Config, db: &Db) -> Result<()> {
             cfg.collect.players.len(),
             seen.len()
         );
-        let listed_at = listed_since(db)?;
+        let db_bg = db.clone();
+        let listed_at = offload(move || listed_since(&db_bg)).await?;
         let players = stream::iter(targets.into_iter().enumerate())
             .map(|(i, target)| {
                 let riot = &riot;
@@ -369,7 +392,7 @@ pub async fn run_once(cfg: &Config, db: &Db) -> Result<()> {
             pending.push(id);
             new_total += 1;
             if pending.len() >= lot_size {
-                flush(cfg, db, &mut batch, &mut pending)?;
+                flush(cfg, db, &mut batch, &mut pending).await?;
                 log_rate(&riot, started);
                 if !health::disk_allows_collection() {
                     return Err(DiskLow.into());
@@ -381,10 +404,10 @@ pub async fn run_once(cfg: &Config, db: &Db) -> Result<()> {
     .await;
 
     // keep complete matches even when the pass failed midway
-    flush(cfg, db, &mut batch, &mut pending)?;
+    flush(cfg, db, &mut batch, &mut pending).await?;
     res?;
     // Only after a complete pass: next time, list only the matches played since (minus a margin).
-    db.with(|c| {
+    db.state_async(move |c| {
         crate::db::transaction(c, || {
             let mut st = c.prepare("INSERT OR REPLACE INTO _state_match_ids VALUES (?, ?)")?;
             for (puuid, at) in &listed {
@@ -392,7 +415,8 @@ pub async fn run_once(cfg: &Config, db: &Db) -> Result<()> {
             }
             Ok(())
         })
-    })?;
+    })
+    .await?;
     health::collected(new_total as u64);
     tracing::info!(
         "pass done: {new_total} new matches in {}",
@@ -420,7 +444,7 @@ impl std::fmt::Display for Target {
 }
 
 fn listed_since(db: &Db) -> Result<std::collections::HashMap<String, i64>> {
-    db.with(|c| {
+    db.read(|c| {
         let mut st = c.prepare("SELECT puuid, listed_at FROM _state_match_ids")?;
         let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -452,7 +476,7 @@ fn crawl_candidates(cfg: &Config, db: &Db, n: usize, exclude: &[String]) -> Resu
         "SELECT NULL::VARCHAR AS puuid, 0 AS met WHERE false".to_string()
     };
     let exclude: HashSet<&str> = exclude.iter().map(String::as_str).collect();
-    let rows: Vec<String> = db.with(|c| {
+    let rows: Vec<String> = db.read(|c| {
         let mut st = c.prepare(&format!(
             "WITH l AS (SELECT DISTINCT puuid FROM _state_league_players WHERE tier IN ({}))
              SELECT l.puuid FROM l
@@ -478,8 +502,10 @@ fn crawl_candidates(cfg: &Config, db: &Db, n: usize, exclude: &[String]) -> Resu
 /// rows are written as a lot of their own before `_state_leagues` records the list as complete, so that `prune`
 /// never trusts a list that is not on disk. Returns the players of the apex tiers.
 pub async fn list_leagues(cfg: &Config, db: &Db, riot: &Riot, force: bool) -> Result<Vec<String>> {
-    state_tables(db)?;
-    let forgotten = forget::load(db)?;
+    let db_bg = db.clone();
+    offload(move || state_tables(&db_bg)).await?;
+    let db_bg = db.clone();
+    let forgotten = offload(move || forget::load(&db_bg)).await?;
     let started = now_us();
     let refresh_us = i64::try_from(cfg.collect.league_refresh_hours)
         .unwrap_or(i64::MAX / 3_600_000_000)
@@ -495,13 +521,16 @@ pub async fn list_leagues(cfg: &Config, db: &Db, riot: &Riot, force: bool) -> Re
             done.push((tier, puuids, 1));
             continue;
         }
-        let last: Option<i64> = db.with(|c| {
-            Ok(c.query_row(
-                "SELECT max(listed_at) FROM _state_leagues WHERE tier = ?",
-                [&tier],
-                |r| r.get(0),
-            )?)
-        })?;
+        let tier_q = tier.clone();
+        let last: Option<i64> = db
+            .read_async(move |c| {
+                Ok(c.query_row(
+                    "SELECT max(listed_at) FROM _state_leagues WHERE tier = ?",
+                    [&tier_q],
+                    |r| r.get(0),
+                )?)
+            })
+            .await?;
         if !force && last.is_some_and(|t| started - t < refresh_us) {
             continue;
         }
@@ -519,8 +548,9 @@ pub async fn list_leagues(cfg: &Config, db: &Db, riot: &Riot, force: bool) -> Re
             Err(e) => tracing::warn!("league {tier} not listed: {e:#}"),
         }
     }
-    flush(cfg, db, &mut batch, &mut Vec::new())?;
-    db.with(|c| {
+    let mut no_matches = Vec::new();
+    flush(cfg, db, &mut batch, &mut no_matches).await?;
+    db.state_async(move |c| {
         c.execute_batch("BEGIN;")?;
         let res = (|| -> Result<()> {
             for (tier, puuids, requests) in &done {
@@ -541,7 +571,8 @@ pub async fn list_leagues(cfg: &Config, db: &Db, riot: &Riot, force: bool) -> Re
         })();
         c.execute_batch(if res.is_ok() { "COMMIT;" } else { "ROLLBACK;" })?;
         res
-    })?;
+    })
+    .await?;
     Ok(apex)
 }
 
@@ -650,7 +681,7 @@ async fn player(
                 return Ok(None);
             };
             let mut account = None;
-            let puuid = match cached_puuid(db, riot_id)? {
+            let puuid = match cached_puuid(db, riot_id).await? {
                 Some(p) => {
                     if forgotten.puuid(&p) {
                         return Ok(None);
@@ -668,13 +699,15 @@ async fn player(
                             collected_at: now_us(),
                             body,
                         });
-                        db.with(|c| {
+                        let (riot_id_db, puuid_db) = (riot_id.to_string(), puuid.clone());
+                        db.state_async(move |c| {
                             c.execute(
                                 "INSERT OR REPLACE INTO _state_players VALUES (?, ?, now())",
-                                params![riot_id, puuid],
+                                params![riot_id_db, puuid_db],
                             )?;
                             Ok(())
-                        })?;
+                        })
+                        .await?;
                         puuid
                     }
                     None => {
@@ -742,7 +775,7 @@ mod tests {
         b.add_value("match", "EUW1_2", 1, &m).unwrap();
         b.write(&cfg.riot_dir(), "2026-12-14", "lot-1.parquet")
             .unwrap();
-        db.with(|c| {
+        db.state(|c| {
             c.execute_batch(
                 "INSERT INTO _state_league_players VALUES ('d1', 'DIAMOND'), ('d2', 'DIAMOND'), ('d2b', 'DIAMOND'),
                     ('old', 'DIAMOND'), ('older', 'DIAMOND'), ('apex', 'DIAMOND'), ('m', 'MASTER'), ('e', 'EMERALD');
@@ -797,7 +830,7 @@ mod tests {
             HashSet::from(["EUW1_1".to_string(), "EUW1_2".to_string()])
         );
         let lot: String = db
-            .with(|c| Ok(c.query_row("SELECT min(lot) FROM _state_matches", [], |r| r.get(0))?))
+            .read(|c| Ok(c.query_row("SELECT min(lot) FROM _state_matches", [], |r| r.get(0))?))
             .unwrap();
         assert_eq!(lot, "lot-1.parquet");
         assert_eq!(

@@ -63,7 +63,7 @@ pub fn state_table(conn: &Connection) -> Result<()> {
 }
 
 pub fn load(db: &Db) -> Result<Forgotten> {
-    db.with(|conn| {
+    db.state(|conn| {
         state_table(conn)?;
         let mut stmt = conn.prepare("SELECT puuid, riot_id FROM _forgotten")?;
         let rows = stmt.query_map([], |r| {
@@ -295,7 +295,7 @@ pub fn run(cfg: &Config, db: &Db, target: &str) -> Result<()> {
     let mut puuids: Vec<String> = Vec::new();
     let mut puuid: Option<String> = None;
     let mut report = (0usize, 0u64, 0usize);
-    db.with(|conn| {
+    db.write(|conn| {
         state_table(conn)?;
         crate::db::spill_to(conn, &tmp)?;
         conn.execute_batch(&format!(
@@ -646,7 +646,7 @@ mod tests {
         let f = load(&db).unwrap();
         assert!(f.puuid("gone"));
         assert!(f.riot_id("Gone#EUW"));
-        db.with(|c| {
+        db.write(|c| {
             riot_views(c, &cfg.riot_dir(), &list_lots(&cfg.riot_dir()))?;
             let p: i64 = c.query_row(
                 "SELECT count(*) FROM riot_participants WHERE puuid = 'gone'",

@@ -322,7 +322,7 @@ mod tests {
             role: opt(role),
             champion: opt(champion),
         };
-        db.with(|c| player_detail_with(c, "a", &q))
+        db.read(|c| player_detail_with(c, "a", &q))
             .unwrap()
             .unwrap()
     }
@@ -392,7 +392,7 @@ mod tests {
         assert_eq!(metric(&wn, "m")["reference_players"], 2);
         assert_eq!(metric(&wn, "m")["percentile"], 50.0);
         assert!(db
-            .with(|c| player_detail_with(c, "nobody", &DetailQuery::default()))
+            .read(|c| player_detail_with(c, "nobody", &DetailQuery::default()))
             .unwrap()
             .is_none());
     }
@@ -400,7 +400,7 @@ mod tests {
     #[test]
     fn recent_games_follow_the_role_of_the_sheet() {
         let db = fixture::db();
-        db.with(|c| {
+        db.write(|c| {
             c.execute_batch(
                 "INSERT INTO player_games SELECT player_id, pw_match_key('EUW1_9'), puuid, 'EUW1_9', team_id, game_start, champion_id, champion_name, 'TOP', win, kills, deaths, assists, riot_id FROM player_games WHERE puuid = 'a' AND match_id = 'EUW1_1'",
             )?;

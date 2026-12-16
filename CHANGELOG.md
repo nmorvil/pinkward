@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `pinkward run` no longer fails every transform after a pass that spilled to disk ("Cannot switch temporary
   directory after the current one has been used").
+- The API's answer cache and ETags hold between transform passes: the collection no longer invalidates them, and the collector's database calls run on the blocking pool so a long transform pass does not stall the API.
 
 ### Upgrading
 

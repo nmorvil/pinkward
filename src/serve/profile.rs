@@ -252,7 +252,7 @@ mod tests {
     #[test]
     fn champions_duos_and_rank_history() {
         let db = fixture::db();
-        let per = db.with(|c| period(c, None)).unwrap();
+        let per = db.read(|c| period(c, None)).unwrap();
         assert_eq!(
             per,
             Period {
@@ -260,15 +260,15 @@ mod tests {
                 longest: 30
             }
         );
-        let ch = db.with(|c| champions(c, "a", per, None)).unwrap();
+        let ch = db.read(|c| champions(c, "a", per, None)).unwrap();
         assert_eq!(ch[0]["champion_name"], "Nidalee");
         assert_eq!(ch[0]["games"], 2);
         assert_eq!(ch[0]["winrate"], 1.0);
         assert_eq!(ch[0]["kda"], 5.0);
         // every fixture player is on team 100: a met b twice in 3 days, c never in the same game
-        let d = db.with(|c| duos(c, "a", per)).unwrap();
+        let d = db.read(|c| duos(c, "a", per)).unwrap();
         assert_eq!(d.as_array().unwrap().len(), 0, "needs 3 games together");
-        db.with(|c| {
+        db.write(|c| {
             c.execute_batch(
                 "INSERT INTO stg_participants SELECT pw_match_key('EUW1_9'), player_id, 'EUW1_9', puuid, team_id, game_start, champion_id, champion_name, role, win, kills, deaths, assists, riot_id FROM stg_participants WHERE match_id = 'EUW1_1';
                  INSERT INTO stg_participants SELECT pw_match_key('EUW1_8'), player_id, 'EUW1_8', puuid, team_id, game_start, champion_id, champion_name, role, win, kills, deaths, assists, riot_id FROM stg_participants WHERE match_id = 'EUW1_1';
@@ -282,7 +282,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let d = db.with(|c| duos(c, "a", per)).unwrap();
+        let d = db.read(|c| duos(c, "a", per)).unwrap();
         assert_eq!(
             (d[0]["puuid"].clone(), d[0]["games"].clone()),
             (json!("b"), json!(4))
@@ -292,7 +292,7 @@ mod tests {
             longest: 30,
         };
         // a state still seen in the period is in it, even when it started before
-        let w = db.with(|c| rank_history(c, "a", week)).unwrap();
+        let w = db.read(|c| rank_history(c, "a", week)).unwrap();
         assert_eq!(
             w.as_array()
                 .unwrap()
@@ -302,12 +302,12 @@ mod tests {
             [json!(2775), json!(3700)]
         );
         assert_eq!(
-            db.with(|c| rank_history(c, "a", per)).unwrap()[0]["tier"],
+            db.read(|c| rank_history(c, "a", per)).unwrap()[0]["tier"],
             "DIAMOND"
         );
         assert_eq!(w[0]["queue_type"], "RANKED_SOLO_5x5");
         assert_eq!(
-            db.with(|c| champions(c, "a", week, Some("TOP"))).unwrap(),
+            db.read(|c| champions(c, "a", week, Some("TOP"))).unwrap(),
             json!([])
         );
     }

@@ -120,7 +120,7 @@ fn incremental_equals_full(arrival: bool) {
     assert!(appended > 10.0, "{appended}");
     let same = |q: &str| {
         let one = |d: &Db| {
-            d.with(|c| Ok(c.query_row(q, [], |r| r.get::<_, String>(0))?))
+            d.read(|c| Ok(c.query_row(q, [], |r| r.get::<_, String>(0))?))
                 .unwrap()
         };
         assert_eq!(one(&db), one(&fresh), "{q}");
@@ -209,7 +209,7 @@ fn the_players_are_ranked_again_once_the_interval_is_over() {
     );
     assert_eq!(stale, 0.0);
     let page = db
-        .with(|c| crate::serve::players_page(c, &Default::default()))
+        .read(|c| crate::serve::players_page(c, &Default::default()))
         .unwrap();
     assert!(page["total"].as_i64().unwrap() > 0, "{page}");
 
@@ -219,7 +219,7 @@ fn the_players_are_ranked_again_once_the_interval_is_over() {
     assert_eq!(rankings(), 1.0);
 
     // an hour later, with nothing new: the averages of the last pass are ranked
-    db.with(|c| {
+    db.write(|c| {
         Ok(c.execute_batch(
             "UPDATE _state_metrics SET value = (value::BIGINT - 3600000000)::VARCHAR WHERE key = 'rank_now'",
         )?)

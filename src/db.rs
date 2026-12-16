@@ -66,20 +66,73 @@ impl Db {
         }
     }
 
-    /// Runs `f`, which may call `with` many times, in one transaction of the writer connection.
+    /// Runs `f`, which may call `write` many times, in one transaction of the writer connection. The data version
+    /// moves once, on a successful COMMIT: a rolled back transaction changed nothing readers can see.
     pub fn transaction<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        in_transaction(
-            || self.with(|c| Ok(c.execute_batch("BEGIN")?)),
-            |ok| self.with(|c| Ok(c.execute_batch(if ok { "COMMIT" } else { "ROLLBACK" })?)),
+        let opens = !OPEN.get();
+        let out = in_transaction(
+            || {
+                Ok(self
+                    .conn
+                    .lock()
+                    .expect("db mutex poisoned")
+                    .execute_batch("BEGIN")?)
+            },
+            |ok| {
+                let conn = self.conn.lock().expect("db mutex poisoned");
+                Ok(conn.execute_batch(if ok { "COMMIT" } else { "ROLLBACK" })?)
+            },
             f,
-        )
+        )?;
+        if opens {
+            self.writes.fetch_add(1, Ordering::Release);
+        }
+        Ok(out)
     }
 
-    pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+    /// Runs a read on the writer connection; does not move the data version (the API's ETag and answer cache).
+    pub fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        f(&conn)
+    }
+
+    /// Runs `f`, which may change data, on the writer connection. Inside a transaction it leaves the data version
+    /// to the COMMIT; outside one it bumps it now.
+    pub fn write<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let in_tx = OPEN.get();
         let conn = self.conn.lock().expect("db mutex poisoned");
         let out = f(&conn);
-        self.writes.fetch_add(1, Ordering::Release);
+        if !in_tx {
+            self.writes.fetch_add(1, Ordering::Release);
+        }
         out
+    }
+
+    /// Writes the collector's bookkeeping (`_state_*`, `_forgotten`): the API reads none of it, so the data version
+    /// stays (the models built from it change at the next pass, which moves it).
+    pub fn state<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        self.read(f)
+    }
+
+    /// Runs a read on the blocking pool: the writer mutex may be held by a long transform pass, and waiting for it
+    /// on a tokio worker would stall the API and the other tasks of the same process.
+    pub async fn read_async<T, F>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T> + Send + 'static,
+    {
+        let db = self.clone();
+        tokio::task::spawn_blocking(move || db.read(f)).await?
+    }
+
+    /// `state` on the blocking pool: see `read_async`.
+    pub async fn state_async<T, F>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T> + Send + 'static,
+    {
+        let db = self.clone();
+        tokio::task::spawn_blocking(move || db.state(f)).await?
     }
 }
 
@@ -114,7 +167,7 @@ pub struct Readers {
 impl Readers {
     pub fn new(db: &Db, n: usize) -> Result<Arc<Self>> {
         let conns = (0..n.max(1))
-            .map(|_| db.with(reader))
+            .map(|_| db.read(reader))
             .collect::<Result<Vec<_>>>()?;
         Ok(Arc::new(Readers {
             free: Mutex::new(conns),
@@ -157,5 +210,53 @@ impl Drop for Lease<'_> {
             self.readers.free.lock().expect("readers poisoned").push(c);
             self.readers.ready.notify_one();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_state_and_rolled_back_transactions_do_not_move_the_data_version() {
+        let db = Db::from_connection(Connection::open_in_memory().unwrap());
+        let readers = Readers::new(&db, 1).unwrap();
+        let v0 = readers.data_version();
+        db.read(|c| Ok(c.query_row("SELECT 1", [], |r| r.get::<_, i32>(0))?))
+            .unwrap();
+        assert_eq!(readers.data_version(), v0);
+        db.state(|c| {
+            c.execute_batch("CREATE TABLE _state_t(x INTEGER)")?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(readers.data_version(), v0);
+        db.write(|c| {
+            c.execute_batch("CREATE TABLE t(x INTEGER)")?;
+            Ok(())
+        })
+        .unwrap();
+        let v1 = readers.data_version();
+        assert_ne!(v1, v0);
+        db.transaction(|| {
+            db.write(|c| {
+                c.execute_batch("INSERT INTO t VALUES (1)")?;
+                Ok(())
+            })
+        })
+        .unwrap();
+        assert_eq!(readers.data_version(), v1 + 1);
+        let v2 = readers.data_version();
+        let err = db
+            .transaction(|| -> Result<()> {
+                db.write(|c| {
+                    c.execute_batch("INSERT INTO t VALUES (2)")?;
+                    Ok(())
+                })?;
+                anyhow::bail!("rollback")
+            })
+            .unwrap_err();
+        assert_eq!(err.to_string(), "rollback");
+        assert_eq!(readers.data_version(), v2);
     }
 }

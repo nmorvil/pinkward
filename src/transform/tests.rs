@@ -19,7 +19,7 @@ fn fixture(name: &str) -> String {
 }
 
 fn scalar_f64(db: &Db, sql: &str) -> f64 {
-    db.with(|c| Ok(c.query_row(sql, [], |r| r.get::<_, f64>(0))?))
+    db.read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, f64>(0))?))
         .unwrap()
 }
 
@@ -131,7 +131,7 @@ fn write_lot(dir: &Path, day: &str, name: &str, items: &[(&str, &str, &str)]) {
 
 /// Row count and order-independent hash of every table the pipeline builds (decimals rounded).
 fn digest(db: &Db, skip: &[&str]) -> BTreeMap<String, (i64, String)> {
-    db.with(|c| {
+    db.read(|c| {
         let mut st = c.prepare(
             "SELECT table_name FROM duckdb_tables() WHERE schema_name = 'main' AND NOT temporary AND table_name NOT LIKE '\\_%' ESCAPE '\\'",
         )?;
@@ -168,7 +168,7 @@ fn digest(db: &Db, skip: &[&str]) -> BTreeMap<String, (i64, String)> {
 }
 
 fn last_run(db: &Db, model: &str) -> String {
-    db.with(|c| {
+    db.read(|c| {
         Ok(c.query_row(
             "SELECT outcome FROM _run_stats WHERE model = ? ORDER BY run_at DESC, rowid DESC LIMIT 1",
             [model],
@@ -255,7 +255,7 @@ fn full_pipeline_on_fixtures() {
 
     // A pass leaves the flat tables bound to what its models read: bind them to every lot to count them.
     let count = |t: &str| {
-        db.with(|c| riot_views(c, &tmp.join("riot"), &list_lots(&tmp.join("riot"))))
+        db.write(|c| riot_views(c, &tmp.join("riot"), &list_lots(&tmp.join("riot"))))
             .unwrap();
         scalar_f64(&db, &format!("SELECT count(*)::DOUBLE FROM {t}"))
     };
@@ -297,7 +297,7 @@ fn full_pipeline_on_fixtures() {
         0.5
     );
     let riot_id: String = db
-        .with(|c| {
+        .read(|c| {
             Ok(c.query_row(
                 "SELECT riot_id FROM players WHERE puuid = 'puuid-1'",
                 [],
@@ -339,7 +339,7 @@ fn full_pipeline_on_fixtures() {
         pct("puuid-6")
     );
 
-    let players = db.with(serve::list_players).unwrap();
+    let players = db.read(serve::list_players).unwrap();
     assert_eq!(players.as_array().unwrap().len(), 2);
     let first = players
         .as_array()
@@ -349,17 +349,17 @@ fn full_pipeline_on_fixtures() {
         .unwrap();
     assert_eq!(first["metrics"]["cs_per_min_10"]["avg"], 8.0);
     let detail = db
-        .with(|c| serve::player_detail(c, "puuid-1"))
+        .read(|c| serve::player_detail(c, "puuid-1"))
         .unwrap()
         .unwrap();
     assert_eq!(detail["recent_games"].as_array().unwrap().len(), 2);
     assert_eq!(detail["recent_games"][0]["match_id"], "EUW1_2");
     assert!(db
-        .with(|c| serve::player_detail(c, "nobody"))
+        .read(|c| serve::player_detail(c, "nobody"))
         .unwrap()
         .is_none());
     assert_eq!(
-        db.with(serve::metric_catalog)
+        db.read(serve::metric_catalog)
             .unwrap()
             .as_array()
             .unwrap()
@@ -370,7 +370,7 @@ fn full_pipeline_on_fixtures() {
             .len()
     );
     // the catalog reaches the API in English, the language shipped (no `i18n/` folder: no translation)
-    let cat = db.with(serve::metric_catalog).unwrap();
+    let cat = db.read(serve::metric_catalog).unwrap();
     let gd = cat
         .as_array()
         .unwrap()
@@ -379,7 +379,7 @@ fn full_pipeline_on_fixtures() {
         .unwrap();
     assert_eq!(gd["label"], "Gold diff at 15");
     assert!(gd.get("i18n").is_none(), "{gd}");
-    let ratings = db.with(serve::rating_catalog).unwrap();
+    let ratings = db.read(serve::rating_catalog).unwrap();
     let overall = ratings
         .as_array()
         .unwrap()
@@ -388,7 +388,7 @@ fn full_pipeline_on_fixtures() {
         .unwrap();
     assert!(!overall["label"].as_str().unwrap().is_empty());
     // the categories, in the order of metrics/categories.toml
-    let categories = db.with(serve::category_catalog).unwrap();
+    let categories = db.read(serve::category_catalog).unwrap();
     assert_eq!(categories[0]["id"], "lane");
     assert_eq!(categories[0]["label"], "Lane");
     let survival = categories
@@ -467,7 +467,7 @@ fn rank_history_states_and_lp_of_a_game() {
     )
     .unwrap();
     let rows = db
-        .with(|c| {
+        .read(|c| {
             let mut st = c.prepare(
                 "SELECT tier || ' ' || ladder || ' ' || (seen_until > collected_at) FROM prof_rank_history ORDER BY collected_at",
             )?;

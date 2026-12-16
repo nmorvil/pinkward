@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(revalidated.status(), 304);
 
         // the writer was used: the old answer and its ETag are not good any more
-        db.with(|_| Ok(())).unwrap();
+        db.write(|_| Ok(())).unwrap();
         let fresh = http
             .get(&url)
             .header("if-none-match", &etag)

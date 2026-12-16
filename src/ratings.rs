@@ -228,7 +228,7 @@ pub fn build_stage(
         "player_list",
         "player_champion_percentiles",
     ];
-    let (built, known) = db.with(|conn| {
+    let (built, known) = db.write(|conn| {
         metrics::state_table(conn)?;
         Ok((
             tables_exist(conn, &tables)?,
@@ -241,7 +241,7 @@ pub fn build_stage(
             return Ok(run("skipped", None));
         }
         // The players' averages moved, the ranking did not: the list shows their games with the last ranking.
-        let rows = db.with(|conn| {
+        let rows = db.write(|conn| {
             crate::db::transaction(conn, || {
                 let filter = " AND player_id IN (SELECT player_id FROM _agg_players)";
                 metrics::player_list(conn, &scores_sql(ratings, filter), true)?;
@@ -253,7 +253,7 @@ pub fn build_stage(
         return Ok(run("appended", Some(rows)));
     }
     build_inner(db, ratings, Some(sig))?;
-    db.with(|conn| {
+    db.write(|conn| {
         conn.execute_batch("DROP TABLE IF EXISTS _agg_players")?;
         Ok(run("full", Some(count(conn, "player_rating")?)))
     })
@@ -280,7 +280,7 @@ fn scores_sql(ratings: &[Rating], filter: &str) -> String {
 /// `sig`: the signature of the rating files and the params, kept in the state with the tables.
 fn build_inner(db: &Db, ratings: &[Rating], sig: Option<&str>) -> Result<()> {
     // One transaction: one commit for the whole stage, and the API sees the ratings change at once.
-    db.with(|conn| crate::db::transaction(conn, || build_tables(conn, ratings, sig)))
+    db.write(|conn| crate::db::transaction(conn, || build_tables(conn, ratings, sig)))
 }
 
 fn build_tables(conn: &Connection, ratings: &[Rating], sig: Option<&str>) -> Result<()> {
@@ -478,7 +478,7 @@ pub mod fixture {
     /// The metrics fixture plus metric `q` (a: 5, b: 1 in match m1, c: none), then the given ratings.
     pub fn db(ratings: &[Rating]) -> Db {
         let db = fixture::db();
-        db.with(|c| {
+        db.read(|c| {
             Ok(c.execute_batch(
                 "SET VARIABLE rating_min_games = 2; SET VARIABLE rating_shrink_games = 5",
             )?)
@@ -588,7 +588,7 @@ mod tests {
     }
 
     fn get(db: &Db, sql: &str) -> Option<f64> {
-        db.with(|c| Ok(c.query_row(sql, [], |r| r.get::<_, Option<f64>>(0))?))
+        db.read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, Option<f64>>(0))?))
             .unwrap()
     }
 

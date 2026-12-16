@@ -387,7 +387,7 @@ fn metrics_give_the_expected_values_on_the_fixtures() {
             .as_deref()
             .map_or(String::new(), |r| format!("AND role = '{r}'"));
         let got: Option<f64> = db
-            .with(|c| {
+            .read(|c| {
                 Ok(c.query_row(
                     &format!(
                         "SELECT avg(avg_value) FROM metric_player WHERE metric = '{}' AND player_id = pw_player_id('{}') {role}",

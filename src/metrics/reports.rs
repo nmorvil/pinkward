@@ -53,7 +53,7 @@ pub fn player_list(conn: &Connection, scores: &str, moved: bool) -> Result<()> {
 /// step that took more than twice the median of its last 10 comparable passes (same kind: from scratch or incremental).
 /// Steps that did nothing are not recorded, except the stages (`metrics`, `ratings`), once per pass.
 pub fn record_runs(db: &Db, runs: &[Run]) -> Result<Vec<String>> {
-    db.with(|conn| {
+    db.write(|conn| {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS _run_stats(run_at TIMESTAMP, model VARCHAR, outcome VARCHAR, ms DOUBLE, rows BIGINT)",
         )?;

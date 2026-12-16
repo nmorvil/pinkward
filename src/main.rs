@@ -125,7 +125,7 @@ async fn transform_pass(cfg: &config::Config, db: &db::Db) {
 /// The end of the last transform pass that ran `model` (`checkpoint`: any pass; `ranking`), recorded in the database
 /// (`_run_stats`), for `/api/health`.
 fn last_run_at(db: &db::Db, model: &str) -> Option<chrono::DateTime<chrono::Utc>> {
-    db.with(|c| {
+    db.read(|c| {
         Ok(c.query_row(
             "SELECT epoch_us(max(run_at)) FROM _run_stats WHERE model = ?",
             [model],
@@ -260,7 +260,7 @@ async fn main() -> Result<()> {
             repeat,
             threads,
             setup,
-        } => db.with(|conn| {
+        } => db.write(|conn| {
             if let Some(setup) = setup {
                 conn.execute_batch(&setup)?;
             }

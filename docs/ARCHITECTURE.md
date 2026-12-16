@@ -40,7 +40,9 @@ web/                    Effect UI front end (see docs/effect-ui.md)
 4. Each response is flattened in Rust as soon as it arrives (see "Flat raw tables") and never written as JSON. Every `lot_size` matches, the lot is written as zstd Parquet, one file per table. Files are written aside (`.tmp`) and renamed together; `_state_matches` is updated only after the renames, so a crash in between makes those matches be collected again, with no loss. The DuckDB lock is only taken for that last update.
 5. The rate limiter follows Riot's headers (`X-App-Rate-Limit`, `X-Method-Rate-Limit` and their `-Count`), never hard-coded values. `max_share` leaves part of the key's budget to other uses. A 429 pauses every request on the bucket for `Retry-After`.
 
-Collection state (players, matches already collected, league lists) lives in `_state_*` tables of `pinkward.duckdb`.
+Collection state (players, matches already collected, league lists) lives in `_state_*` tables of `pinkward.duckdb`. The
+collector's database calls run on the blocking pool: the writer lock is shared with transform passes, which can hold it
+for minutes, and waiting on it from a tokio worker would stall the API served by the same process.
 
 **Disk space.** Below `[storage] min_free_gb` (10 by default, 0 turns it off) of free space on the file system of `storage.dir`, a collection pass does not start, and one in progress stops after its current lot. Nothing is deleted: the transforms and the API go on, and the collection resumes at the first pass that finds the space again. `/api/health` reports the pause.
 
@@ -237,7 +239,7 @@ The whole computation is set-based: the games of every player are grouped once p
 
 ## API (`serve`)
 
-Responses carry `Server-Timing` (each SQL query and the total) and an `ETag` that holds until the database is written: a matching `If-None-Match` gets a 304 with no query. The server reads through a pool of connections separate from the writer's, so a transform pass does not hold up the API. An unknown query parameter bypasses the response cache (`&cold=1`, used by `perf-check`). `pinkward sql "EXPLAIN ANALYZE …"` runs a query on the database, to profile one. The API's connections set `asof_loop_join_threshold = 0`: ranking a few averages in a reference (`ASOF JOIN`) is then a sorted lookup, not the nested loop over every pair DuckDB picks for a small join (the player sheet's champions: 46 → 31 ms).
+Responses carry `Server-Timing` (each SQL query and the total) and an `ETag` that holds until the writer commits a change: a matching `If-None-Match` gets a 304 with no query. The data version behind the ETag and the answer cache moves when the models change: once when a transform pass commits (not on reads, a rolled-back pass, or the collector's own `_state_*` bookkeeping), so the cache holds between passes while the collection runs. The server reads through a pool of connections separate from the writer's, so a transform pass does not hold up the API. An unknown query parameter bypasses the response cache (`&cold=1`, used by `perf-check`). `pinkward sql "EXPLAIN ANALYZE …"` runs a query on the database, to profile one. The API's connections set `asof_loop_join_threshold = 0`: ranking a few averages in a reference (`ASOF JOIN`) is then a sorted lookup, not the nested loop over every pair DuckDB picks for a small join (the player sheet's champions: 46 → 31 ms).
 
 JSON only, served by axum. The built front end (`web/dist`) is served by the same binary. Every route that depends on time accepts `period` (days, one of `metric_periods`; default the longest). An unknown value, sort, direction or number answers `400 {"error": ...}`. Nothing is computed per request except the slice of one player on one champion.
 

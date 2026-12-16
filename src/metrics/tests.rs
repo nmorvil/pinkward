@@ -142,7 +142,7 @@ fn header_category_and_grain() {
 }
 
 fn get(db: &Db, sql: &str) -> f64 {
-    db.with(|c| Ok(c.query_row(sql, [], |r| r.get::<_, f64>(0))?))
+    db.read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, f64>(0))?))
         .unwrap()
 }
 
@@ -204,7 +204,7 @@ fn players_with_a_game_leaving_a_period_are_computed_again() {
         ms.len()
     ];
     let db_name: String = db
-        .with(|c| Ok(c.query_row("SELECT current_database()", [], |r| r.get(0))?))
+        .read(|c| Ok(c.query_row("SELECT current_database()", [], |r| r.get(0))?))
         .unwrap();
     let stage = Stage {
         deps: &deps,
@@ -216,7 +216,7 @@ fn players_with_a_game_leaving_a_period_are_computed_again() {
     };
     build_stage(&db, &ms, Some(&stage), &BTreeSet::new()).unwrap();
     let rows = |db: &Db, who: &str| -> String {
-        db.with(|c| {
+        db.read(|c| {
             Ok(c.query_row(
                 &format!(
                     "SELECT string_agg(concat_ws(' ', metric, role, period_days, games, avg_value, stddev), ', ' ORDER BY metric, period_days)
@@ -231,7 +231,7 @@ fn players_with_a_game_leaving_a_period_are_computed_again() {
     let fresh: Vec<String> = ["a", "b", "c"].iter().map(|p| rows(&db, p)).collect();
     // The last aggregation was 15 days ago (games 7 to 22 days old have left the 7-day period since), and every
     // average went stale.
-    db.with(|c| {
+    db.write(|c| {
         Ok(c.execute_batch(
             "UPDATE _state_metrics SET value = (epoch_us(get_current_timestamp()) - 15 * 86400000000)::VARCHAR WHERE key = 'agg_now';
              UPDATE _state_metrics SET value = 'another day' WHERE key = 'stage';
@@ -281,7 +281,7 @@ fn direction_orders_the_percentile() {
 #[test]
 fn stddev_and_reference_minimum() {
     let db = db();
-    db.with(|c| Ok(c.execute_batch("SET VARIABLE percentile_min_games = 3")?))
+    db.read(|c| Ok(c.execute_batch("SET VARIABLE percentile_min_games = 3")?))
         .unwrap();
     build(&db, &[parse_metric("m", "SELECT pw_player_id(puuid) AS player_id, pw_match_key(match_id) AS match_key, role, value FROM (VALUES ('a','EUW1_1','JUNGLE',2.0),('a','EUW1_2','JUNGLE',4.0),('b','EUW1_1','JUNGLE',10.0),('b','EUW1_2','JUNGLE',10.0),('c','EUW1_4','JUNGLE',1.0)) t(puuid, match_id, role, value)").unwrap()]).unwrap();
     assert_eq!(
@@ -323,7 +323,7 @@ fn stddev_and_reference_minimum() {
 fn no_percentile_under_the_minimum_games() {
     let db = db();
     // 30 days: a and b have 3 games, c has 2
-    db.with(|c| Ok(c.execute_batch("SET VARIABLE percentile_min_games = 3")?))
+    db.read(|c| Ok(c.execute_batch("SET VARIABLE percentile_min_games = 3")?))
         .unwrap();
     build(&db, &[parse_metric("m", "SELECT pw_player_id(puuid) AS player_id, pw_match_key(match_id) AS match_key, role, value FROM (VALUES ('a','EUW1_1','JUNGLE',10.0),('a','EUW1_2','JUNGLE',20.0),('a','EUW1_3','JUNGLE',40.0),('b','EUW1_1','JUNGLE',1.0),('b','EUW1_2','JUNGLE',3.0),('b','EUW1_4','JUNGLE',100.0),('c','EUW1_4','JUNGLE',500.0),('c','EUW1_5','JUNGLE',700.0)) t(puuid, match_id, role, value)").unwrap()]).unwrap();
     // c's average is the highest, but 2 games are under the minimum
@@ -411,7 +411,7 @@ fn a_slow_step_is_reported_against_its_median() {
 fn periods_come_from_the_params() {
     let db = memory_db();
     let read = |v: &str| {
-        db.with(|c| {
+        db.read(|c| {
             c.execute_batch(&format!("SET VARIABLE periods_days = {v}"))?;
             periods(c)
         })
@@ -420,5 +420,5 @@ fn periods_come_from_the_params() {
     assert_eq!(read("10").unwrap(), vec![10]);
     assert!(read("'x'").is_err());
     assert!(read("0").is_err());
-    assert_eq!(memory_db().with(periods).unwrap(), DEFAULT_PERIODS.to_vec());
+    assert_eq!(memory_db().read(periods).unwrap(), DEFAULT_PERIODS.to_vec());
 }

@@ -65,7 +65,7 @@ pub fn compact(cfg: &Config, db: &Db, per_file: usize) -> Result<()> {
         bail!("--lots-per-file must be at least 2");
     }
     let riot = cfg.riot_dir();
-    db.with(|conn| {
+    db.write(|conn| {
         conn.execute_batch(&format!(
             "CREATE TABLE IF NOT EXISTS _state_lots(model VARCHAR, lot VARCHAR, PRIMARY KEY (model, lot));
              SET memory_limit = '{}';",

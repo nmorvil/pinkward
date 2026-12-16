@@ -43,7 +43,7 @@ pub(crate) fn run_pass_report(
         &translations,
     )?;
     let riot = cfg.riot_dir();
-    let db_name: String = db.with(|conn| {
+    let db_name: String = db.write(|conn| {
         setup(conn, cfg)?;
         Ok(conn.query_row("SELECT current_database()", [], |r| r.get(0))?)
     })?;
@@ -59,7 +59,7 @@ pub(crate) fn run_pass_report(
         key_sets: BTreeMap::new(),
         first_seen: BTreeMap::new(),
         columns: BTreeMap::new(),
-        book: db.with(Book::read)?,
+        book: db.read(Book::read)?,
         arrival: cfg.storage.arrival,
     };
     let started = Instant::now();
@@ -73,7 +73,7 @@ pub(crate) fn run_pass_report(
             let m = &models[i];
             let t = Instant::now();
             let outcome = db
-                .with(|conn| {
+                .write(|conn| {
                     if let Some(n) = m.threads() {
                         conn.execute_batch(&format!("SET threads = {n}"))?;
                     }
@@ -102,7 +102,7 @@ pub(crate) fn run_pass_report(
                 tracing::info!(model = %m.name, "view");
                 None
             } else {
-                let rows = db.with(|c| {
+                let rows = db.read(|c| {
                     Ok(
                         c.query_row(&format!("SELECT count(*) FROM {}", m.name), [], |r| {
                             r.get::<_, i64>(0)
@@ -145,7 +145,7 @@ pub(crate) fn run_pass_report(
         // the lots of its last model (some, or none): the ones the metrics read (directly or through views) are bound
         // to all their lots again. Binding every table at the end of every pass cost 45 s on 10,000 lots, for nobody:
         // the next pass binds each table to what each model reads.
-        db.with(|conn| {
+        db.write(|conn| {
             st.book.write(conn)?;
             st.drop_keys(conn);
             for t in plan.metric_riot(&metric_list) {
@@ -180,7 +180,7 @@ pub(crate) fn run_pass_report(
             &ratings::weighted(&rating_list),
         )?;
         runs.extend(std::mem::take(&mut out.runs));
-        db.with(|conn| texts::write_categories(conn, &categories))?;
+        db.write(|conn| texts::write_categories(conn, &categories))?;
         // Ratings weigh the metrics' percentiles: without metrics there is nothing to rate.
         if !metric_list.is_empty() {
             runs.push(ratings::build_stage(
@@ -200,7 +200,7 @@ pub(crate) fn run_pass_report(
     // one merges what the first wrote. An API request in progress can make a checkpoint fail: the next pass does it.
     let t = Instant::now();
     let checkpoint = |vacuum: &str| -> Result<()> {
-        db.with(|c| {
+        db.write(|c| {
             Ok(c.execute_batch(&format!(
                 "SET max_vacuum_tasks = {vacuum}; CHECKPOINT; RESET max_vacuum_tasks;"
             ))?)
@@ -217,7 +217,7 @@ pub(crate) fn run_pass_report(
     metrics::record_runs(db, &runs)?;
     mark("run stats");
     if let Err(e) = first.and_then(|_| checkpoint("1000000")) {
-        let _ = db.with(|c| Ok(c.execute_batch("RESET max_vacuum_tasks")?));
+        let _ = db.write(|c| Ok(c.execute_batch("RESET max_vacuum_tasks")?));
         tracing::warn!("checkpoint postponed: {e:#}");
     }
     mark("vacuum");
