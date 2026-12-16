@@ -1,6 +1,5 @@
 -- One row per player, game and phase (early / mid / late): wards placed (total and by type), wards destroyed, seconds played.
--- Real wards only: SIGHT_WARD, YELLOW_TRINKET, BLUE_TRINKET, CONTROL_WARD. Excluded: ward_type UNDEFINED (~105k placed
--- events, made by champion units: Zyra plants, Nidalee traps, Bard chimes, Jhin traps, Yorick, Shen, Zoe...) and TEEMO_MUSHROOM.
+-- Real wards only (stg_wards keeps no other).
 -- unique_key: match_key
 WITH phases(phase, start_s, end_s) AS (
     VALUES ('early', 0, getvariable('phase_early_end_s')),
@@ -8,9 +7,7 @@ WITH phases(phase, start_s, end_s) AS (
            ('late', getvariable('phase_mid_end_s'), 1000000)
 ),
 w AS (
-    SELECT match_key, player_id, phase, action, ward_type
-    FROM stg_wards
-    WHERE ward_type IN ('SIGHT_WARD', 'YELLOW_TRINKET', 'BLUE_TRINKET', 'CONTROL_WARD')
+    SELECT match_key, player_id, phase, action, ward_type FROM stg_wards
 )
 SELECT p.match_key, p.player_id, p.team_id, p.role, ph.phase,
        greatest(0, least(p.duration_s, ph.end_s) - ph.start_s) AS phase_s,

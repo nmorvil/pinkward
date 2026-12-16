@@ -47,7 +47,7 @@ fn incremental_equals_full(arrival: bool) {
         "stg_kills",
         "lane_minute",
         "fight_player_game",
-        "wp_credit",
+        "wp_player_game",
     ] {
         assert!(
             matches!(outcome(n), Outcome::Appended(_)),
@@ -71,6 +71,7 @@ fn incremental_equals_full(arrival: bool) {
         "fights",
         "lane_minute_diff",
         "wp_states",
+        "wp_credit",
     ] {
         assert_eq!(outcome(n), Outcome::View, "{n}");
     }

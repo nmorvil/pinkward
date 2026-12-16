@@ -104,6 +104,23 @@ pub fn strip_sql(sql: &str, blank_strings: bool) -> String {
     out
 }
 
+/// The `[params]` a SQL text reads: the names of its `getvariable('x')` (comments left out).
+pub(crate) fn variables(sql: &str) -> BTreeSet<String> {
+    let code = strip_sql(sql, false);
+    // ASCII lowercasing keeps the byte offsets, so the name is read from the code as written.
+    let lower = code.to_ascii_lowercase();
+    let mut out = BTreeSet::new();
+    let mut at = 0;
+    while let Some(p) = lower[at..].find("getvariable(") {
+        at += p + "getvariable(".len();
+        let arg = code[at..].trim_start();
+        if let Some(arg) = arg.strip_prefix('\'') {
+            out.insert(arg.chars().take_while(|&c| c != '\'').collect());
+        }
+    }
+    out
+}
+
 /// Names the SQL reads as tables or views: whole words that are not a qualified column (`p.players`), an alias
 /// (`AS players`) or a CTE of the query itself (`WITH players AS (…)` shadows the model of that name, and the
 /// columns listed in `players(a, b) AS (…)` are not tables). Reference models unqualified.

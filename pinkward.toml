@@ -65,6 +65,9 @@ fight_teamfight_min_players = 7   # fight with at least this many players: teamf
 tower_radius_units = 900          # death this close to a standing own turret counts as under tower
 gank_end_s = 840                  # deaths before this time can be ganks
 phase_min_s = 240                 # a phase played less than this is ignored by per-phase metrics
+# Lane (transforms/lane/): only these minutes and levels are kept, a metric on another one adds it here.
+lane_minutes = [5, 10, 15]  # lane_minute and lane_minute_diff: CS, XP, gold and kills at these exact minutes
+lane_levels = [2, 6]        # lane_firsts: the first time each player reaches these levels
 # Profile and item metrics (transforms/profile/).
 legendary_min_gold = 2000   # finished item: minimum total cost (consumables, boots, trinkets excluded)
 sr_item_id_max = 100000     # above: items of other modes (Arena…)

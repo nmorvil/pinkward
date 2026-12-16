@@ -2,7 +2,9 @@
 -- The killer gets wp_killer_share of the win probability added (all of it with no assist); assistants split the rest equally.
 -- The victim loses the whole change (a death costs what the kill gained). `share` x `wpa` = credit.
 -- `wp_team` = win probability of the player's own team before the kill; `is_open` = still in [wp_open_min, wp_open_max].
--- unique_key: match_key
+-- materialized: view
+-- A view: the metrics read the sums of wp_player_game, and a table of every kill and player weighed 9 GB at a million
+-- games. A metric that needs the detail (the minute, the win probability) can read this view.
 -- The involved players are unnested from each kill with its columns: joining them back to the kills on
 -- (match_key, event_id) built a hash table of every kill.
 WITH k AS (SELECT * FROM wp_events WHERE kind = 'kill'),

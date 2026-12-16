@@ -12,6 +12,7 @@
 //! - `tests.rs`: tests spanning the module.
 
 mod headers;
+mod keeps;
 mod metric;
 mod model;
 mod rating;
@@ -138,6 +139,7 @@ pub fn check_dir(root: &Path, params: Option<&BTreeMap<String, toml::Value>>) ->
     for m in &metric_sources {
         check_metric(m, params, &category_ids, &mut problems);
     }
+    keeps::check_kept(&models, &metric_sources, params, &mut problems);
 
     let rating_sources = load("ratings", false, "toml", &mut problems);
     check_names(&rating_sources, "ratings", &mut problems);

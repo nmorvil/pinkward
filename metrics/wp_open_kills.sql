@@ -5,7 +5,6 @@
 -- unit: %
 -- category: impact
 -- grain: match
-SELECT player_id, match_key, p.role, avg(is_open::INT) AS value
-FROM wp_credit c JOIN stg_participants p USING (match_key, player_id)
-WHERE involvement IN ('killer', 'assist')
-GROUP BY player_id, match_key, p.role
+SELECT player_id, match_key, p.role, g.open_kills / g.kills AS value
+FROM wp_player_game g JOIN stg_participants p USING (match_key, player_id)
+WHERE g.kills > 0

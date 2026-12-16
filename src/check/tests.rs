@@ -411,3 +411,51 @@ fn metrics_give_the_expected_values_on_the_fixtures() {
     std::fs::remove_dir_all(&tmp).ok();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn a_model_that_keeps_some_values_refuses_a_reader_asking_for_another() {
+    let model = "-- unique_key: match_key\n-- keeps: minute in lane_minutes\nSELECT match_key, minute FROM stg_participants WHERE list_contains(getvariable('lane_minutes'), minute)";
+    let view = "-- materialized: view\nSELECT * FROM lm";
+    let at = |m: u32| {
+        METRIC.replace(
+            "FROM stg_participants",
+            &format!("FROM lm_view WHERE minute IN (10, {m})"),
+        )
+    };
+    let check = |metric: &str, list: Option<Vec<i64>>| {
+        let dir = project(
+            &format!("keeps-{}", metric.len()),
+            &[
+                ("transforms/lm.sql", model),
+                ("transforms/lm_view.sql", view),
+                ("metrics/m.sql", metric),
+            ],
+        );
+        let mut params: BTreeMap<String, toml::Value> = BTreeMap::new();
+        if let Some(list) = list {
+            params.insert(
+                "lane_minutes".into(),
+                toml::Value::Array(list.into_iter().map(toml::Value::Integer).collect()),
+            );
+        }
+        let found: Vec<String> = check_dir(&dir, Some(&params))
+            .problems
+            .iter()
+            .map(|p| p.to_string())
+            .collect();
+        std::fs::remove_dir_all(&dir).ok();
+        found
+    };
+    assert!(check(&at(15), Some(vec![5, 10, 15])).is_empty());
+    assert_one(
+        check(&at(20), Some(vec![5, 10, 15])),
+        "metrics/m.sql:5: reads minute 20 of `lm`, which keeps only minute [5, 10, 15] (`lane_minutes` in [params] of pinkward.toml): add 20 there",
+    );
+    let missing = check(&at(15), None);
+    assert!(
+        missing
+            .iter()
+            .any(|p| p.contains("needs `lane_minutes = [...]`")),
+        "{missing:#?}"
+    );
+}

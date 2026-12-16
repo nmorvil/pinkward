@@ -149,6 +149,10 @@ FROM stg_participants
 - `-- materialized: view` makes it a view instead of a table (the rule for event- and minute-grain models; see
   `docs/ARCHITECTURE.md`).
 - A fitted model uses `-- fit: logistic`, `-- target: <column>`; see the fitted models in `transforms/wp/`.
+- `-- keeps: <column> in <param>` says the model keeps only the values of a `[params]` list in that column, to save
+  disk: `lane_minute` keeps the minutes of `lane_minutes = [5, 10, 15]`, `lane_firsts` the levels of
+  `lane_levels = [2, 6]`. A metric (or a model) that reads `minute = 20` from it, or from a view of it, is refused
+  by the validator with the value to add to the list.
 
 The validator refuses duplicate names, dependency cycles, a reserved name (`metric_values`, `riot_*`, ...), a
 `unique_key` that is not in the query, and unknown headers. Then compute and query it:

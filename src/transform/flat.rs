@@ -15,7 +15,19 @@ fn sql_literal(name: &str, v: &toml::Value) -> Result<String> {
         toml::Value::Float(f) => f.to_string(),
         toml::Value::Boolean(b) => b.to_string(),
         toml::Value::String(s) => crate::sql::lit(s),
-        _ => bail!("param {name}: only numbers, booleans and strings are supported"),
+        // A list (`lane_minutes = [5, 10, 15]`): a DuckDB list, for `list_contains(getvariable('x'), …)`.
+        toml::Value::Array(items) => format!(
+            "[{}]",
+            items
+                .iter()
+                .map(|v| match v {
+                    toml::Value::Array(_) => bail!("param {name}: a list cannot hold lists"),
+                    v => sql_literal(name, v),
+                })
+                .collect::<Result<Vec<_>>>()?
+                .join(", ")
+        ),
+        _ => bail!("param {name}: only numbers, booleans, strings and lists of them are supported"),
     })
 }
 

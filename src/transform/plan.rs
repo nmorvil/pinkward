@@ -133,7 +133,7 @@ impl<'a> Plan<'a> {
         Ok(Plan { models, of })
     }
 
-    /// Changes when the SQL, a param, or the SQL of a view it reads changes: the model must then be rebuilt from every lot.
+    /// Changes when the SQL, a param it reads, or the SQL of a view it reads changes: the model must then be rebuilt from every lot.
     pub(super) fn fingerprint(&self, i: usize, cfg: &Config) -> String {
         let mut views: Vec<(&str, &str)> = self.of[i]
             .feeds
@@ -144,7 +144,13 @@ impl<'a> Plan<'a> {
         views.sort();
         let fp = format!(
             "{:016x}",
-            hash_of((&self.of[i].sql, cfg.params_sig(), views))
+            hash_of((
+                &self.of[i].sql,
+                cfg.params_read(
+                    std::iter::once(self.of[i].sql.as_str()).chain(views.iter().map(|v| v.1))
+                ),
+                views
+            ))
         );
         if self.arrival(i, cfg.storage.arrival) {
             format!("{fp}-arrival")

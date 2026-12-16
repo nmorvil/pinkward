@@ -4,4 +4,4 @@
 -- direction: lower
 -- unit: s
 -- category: lane
-SELECT player_id, match_key, role, ts_s AS value FROM lane_firsts WHERE key = 'level_6'
+SELECT player_id, match_key, role, ts_s AS value FROM lane_firsts WHERE level = 6

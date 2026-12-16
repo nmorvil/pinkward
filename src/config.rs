@@ -117,6 +117,21 @@ impl Config {
         format!("{computed:?}")
     }
 
+    /// The params these SQL texts read (`getvariable('x')`), as their fingerprints see them: changing a param rebuilds
+    /// only the models and metrics that read it.
+    pub fn params_read<'a>(&self, sqls: impl IntoIterator<Item = &'a str>) -> String {
+        let names: std::collections::BTreeSet<String> = sqls
+            .into_iter()
+            .flat_map(crate::transform::variables)
+            .collect();
+        let read: BTreeMap<&String, &toml::Value> = self
+            .params
+            .iter()
+            .filter(|(k, _)| names.contains(*k) && !ENGINE_PARAMS.contains(&k.as_str()))
+            .collect();
+        format!("{read:?}")
+    }
+
     /// `[params] rank_interval_minutes`: the players are ranked again (references, percentiles, ratings, list) at
     /// most this often; 0 (or absent) ranks at every pass.
     pub fn rank_interval_minutes(&self) -> Result<u64> {

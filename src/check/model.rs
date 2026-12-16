@@ -9,8 +9,9 @@ use super::{
 use crate::transform::{references, strip_sql};
 use std::collections::BTreeMap;
 
-const MODEL_KEYS: [&str; 9] = [
+const MODEL_KEYS: [&str; 10] = [
     "materialized",
+    "keeps",
     "unique_key",
     "threads",
     "fit",

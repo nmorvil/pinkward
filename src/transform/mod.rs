@@ -21,8 +21,8 @@ mod tests;
 
 pub(crate) use flat::table_lots;
 pub(crate) use flat::{list_lots, riot_views, table_exists};
-pub(crate) use model::references;
 pub use model::strip_sql;
+pub(crate) use model::{references, variables};
 pub use run::{run, run_once};
 
 use std::time::Instant;

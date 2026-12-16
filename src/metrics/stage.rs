@@ -41,8 +41,9 @@ pub struct Deps {
 pub struct Stage<'a> {
     /// One entry per metric, in the order of the metrics.
     pub deps: &'a [Deps],
-    /// The `[params]` as the engine saw them: a change rebuilds every metric.
-    pub params: String,
+    /// One entry per metric: the `[params]` it reads, in its SQL and its views (`Config::params_read`). A change
+    /// rebuilds that metric only.
+    pub params: Vec<String>,
     /// Name of the main database, to read a table that a temporary view of the same name hides.
     pub db_name: String,
     /// Incremental tables carry `_arrival` (`[storage] arrival`).
@@ -160,10 +161,10 @@ pub fn build_stage(
         let versions = if stage.is_some() { model_versions(conn) } else { BTreeMap::new() };
         let default_deps = Deps { raw: true, ..Deps::default() };
         let deps = |i: usize| stage.map_or(&default_deps, |s| &s.deps[i]);
-        let params = stage.map(|s| s.params.as_str()).unwrap_or_default();
+        let params = |i: usize| stage.map_or("", |s| s.params[i].as_str());
 
         let sigs: Vec<String> =
-            (0..metrics.len()).map(|i| metric_sig(&metrics[i], deps(i), params, &versions)).collect();
+            (0..metrics.len()).map(|i| metric_sig(&metrics[i], deps(i), params(i), &versions)).collect();
         let outputs_exist = metrics.is_empty() || OUTPUTS.iter().all(|t| exists(conn, t));
         // Tables of an earlier version, keyed by Riot's strings, are rebuilt from scratch.
         let have_state = stage.is_some()

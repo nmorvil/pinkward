@@ -155,15 +155,23 @@ pub(crate) fn run_pass_report(
         })?;
         println!("  transforms: {:.1?}", started.elapsed());
         mark("transforms");
-        let params = cfg.params_sig();
         let deps = plan.metric_deps(&metric_list);
+        let params = metric_list
+            .iter()
+            .zip(&deps)
+            .map(|(m, d)| {
+                cfg.params_read(
+                    std::iter::once(m.sql.as_str()).chain(d.views.iter().map(String::as_str)),
+                )
+            })
+            .collect();
         let stage = metrics::Stage {
             deps: &deps,
-            params: params.clone(),
+            params,
             db_name: st.db_name.clone(),
             arrival: cfg.storage.arrival,
             rank_interval_us: cfg.rank_interval_minutes()? as i64 * 60_000_000,
-            ratings_sig: ratings::signature(&rating_list, &params),
+            ratings_sig: ratings::signature(&rating_list, &cfg.params_sig()),
         };
         let mut out = metrics::build_stage(
             db,

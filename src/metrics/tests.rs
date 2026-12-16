@@ -208,7 +208,7 @@ fn players_with_a_game_leaving_a_period_are_computed_again() {
         .unwrap();
     let stage = Stage {
         deps: &deps,
-        params: String::new(),
+        params: vec![String::new(); ms.len()],
         db_name,
         arrival: false,
         rank_interval_us: 0,
