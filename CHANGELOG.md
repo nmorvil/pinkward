@@ -7,9 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The Docker image is published for `linux/arm64` too (Apple silicon, ARM servers), with its SBOM and provenance.
+
 ### Changed
 
-- About half the disk at a million games (59 GB → about 28 GB): the staging tables keep only the columns and events
+- A smaller database: 59 → 40 GB at 1.16 million games (33 GB of data): the staging tables keep only the columns and events
   something reads, the win probability credit is kept per player and game (`wp_player_game`, `wp_credit` becomes a
   view), and `lane_minute` and `lane_firsts` keep only the minutes and levels of `[params] lane_minutes` and
   `lane_levels` (`-- keeps:`, a metric asking for another one is refused by `pinkward check` with the value to add).

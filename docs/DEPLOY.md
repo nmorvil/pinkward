@@ -76,17 +76,26 @@ All environment variables read by Pinkward, Docker Compose, the front-end dev se
 
 ## Sizing
 
-Measured on a 16-core server (AMD EPYC, 15 GB of RAM) with 1,070,000 games:
+Measured on a 16-core server (AMD EPYC, 15 GB of RAM, `memory_limit = "8GB"`) with 1,160,000 games (2026-12-16):
 
 | | Size | Where |
 |---|---|---|
-| Flat tables (`data/riot`, compacted) | 37 GB | any disk: a full pass reads each file once, in order |
-| Derived database (`data/pinkward.duckdb`) and DuckDB's spill (`data/tmp`) | 58 GB | a fast disk (SSD) |
+| Flat tables (`data/riot`, compacted) | 40 GB | any disk: a full pass reads each file once, in order |
+| Derived database (`data/pinkward.duckdb`) | 40 GB (33 GB of data, the rest free blocks the next passes reuse) | a fast disk (SSD) |
+| DuckDB's spill (`data/tmp`) | up to ~10 GB during a full pass, empty between passes | same disk as the database |
+
+Both grow about linearly with the games: count **~70 GB per million games**, plus the spill. A team following a few
+hundred players over a season stays far below: 100,000 games is ~7 GB.
+
+| Pass | Time on 1,160,000 games |
+|---|---|
+| Incremental (a collection pass of ~4,000 new games) | ~30 s: models 9 s, metrics and percentiles 16 s, ratings at most hourly (`rank_interval_minutes`) |
+| Full (first start, or a changed model that every metric reads) | 18 min: models 13, metrics 4, the rest 1 |
 
 - **Memory**: `[storage] memory_limit` bounds DuckDB, and the process stays within it (the fit of `wp_model` lowers it
   while its rows are in memory). Give the container about 2 GB more than the limit. With `memory_limit = "4GB"` and
-  the database on a slow network disk, models spilled to it and the full pass did not finish in 25 minutes; with
-  `"8GB"` and the database on the SSD, it takes 16 minutes (models 10, metrics 5, the rest 1).
+  the database on a slow network disk, models spilled to it and the full pass did not finish in 25 minutes; keep
+  the database on an SSD.
 - **Disks**: `data/riot` can live on a larger, slower disk mounted inside the volume
   (`-v /big/disk/riot:/app/data/riot`).
 - **First start on existing lots**: merging 10,700 lots into large files (`pinkward compact`, done by `run` on its own)

@@ -43,7 +43,7 @@ the peers of their role, and browse it all in a fast web interface. Fork it, and
 | **Rust, one binary** | `collect`, `transform`, `serve`, or `run` for all three; a rate limiter driven by Riot's own headers, a disk guard, GDPR erasure (`forget`). |
 | **No JSON stored** | Every Riot response is flattened as it arrives into typed, zstd-compressed Parquet tables (`riot_participants` has 313 columns). A field Riot adds becomes a column. |
 | **SQL is the product** | 48 models in `transforms/` and 79 metrics in `metrics/`, one plain SQL file each, run by DuckDB. The engine knows nothing about League of Legends. |
-| **Incremental** | A pass only computes the games it has not seen: on a million games, a new lot takes ~40 s and a pass with nothing new 2.4 s; the player list answers in 16 to 34 ms. |
+| **Incremental** | A pass only computes the games it has not seen: on 1.16 million games, a pass over 4,000 new ones takes ~30 s and the player list answers in 16 to 34 ms ([sizing](docs/DEPLOY.md#sizing)). |
 | **Checked in milliseconds** | `pinkward check` validates every SQL header, dependency and rating weight without computing anything; CI runs it with the tests. |
 | **A typed front end** | TypeScript on [Effect](https://effect.website) and [Effect UI](https://ui.effect.website): every API answer decoded with a Schema, failures as tagged errors, effects as Commands and Subscriptions, unit tests with `@effect/vitest` and end-to-end journeys with Playwright. |
 | **Its own UI library** | Tables (virtualized, keyboard-driven), charts, percentile bars, rank crests, share cards: plain functions over design tokens, documented in [`docs/ui.md`](docs/ui.md). |
