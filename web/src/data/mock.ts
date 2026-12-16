@@ -3,6 +3,7 @@
 // percentiles by a stable amount, so the screens can be seen reacting. Ratings are computed like `src/ratings.rs`
 // does, from the weights of `mock/ratings.json` (the shape of `GET /api/ratings`) and the snapshot's percentiles.
 import { Effect, Layer } from "effect"
+import { fold } from "../i18n/index.ts"
 import { Api } from "./api.ts"
 import { HttpError } from "./errors.ts"
 import type {
@@ -27,7 +28,6 @@ const read = async <T>(file: string): Promise<T> => {
 
 const TIERS = ["CHALLENGER", "GRANDMASTER", "MASTER", "DIAMOND", "EMERALD", "PLATINUM", "GOLD"]
 const rankScore = (p: ApiPlayer) => (TIERS.length - TIERS.indexOf(p.tier ?? "")) * 100000 + (p.league_points ?? 0)
-const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
 
 // ---- Ratings: the real computation (`src/ratings.rs`) on the snapshot's percentiles ----------------------------
 

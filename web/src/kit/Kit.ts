@@ -2,7 +2,7 @@
 import { UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Schema } from "effect"
-import { num, t } from "../i18n/index.ts"
+import { fold, num, t } from "../i18n/index.ts"
 import {
   Badge,
   barsSvg,
@@ -154,7 +154,6 @@ const filterChip = (f: string) => {
   return { name: t("kit.filter.nameGames"), value: t("kit.filter.valGames", { v }) }
 }
 
-const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
 const filterCache = new Map<string, ReadonlyArray<Player>>()
 /** The filtered rows, memoized: the same filter returns the same array (the table sort benefits). */
 const filtered = (filters: ReadonlyArray<string>, query: string): ReadonlyArray<Player> => {
@@ -202,7 +201,19 @@ const SWATCHES: ReadonlyArray<{ readonly name: string; readonly value: string }>
 export const Kit = Html.component({
   name: "Kit",
   model: Schema.Struct({
-    s: Schema.Record(Schema.String, Schema.String),
+    s: Schema.Struct({
+      seg: Schema.String,
+      seg2: Schema.String,
+      tab: Schema.String,
+      select: Schema.String,
+      search: Schema.String,
+      name: Schema.String,
+      q2: Schema.String,
+      lp: Schema.String,
+      reason: Schema.String,
+      tableMode: Schema.String,
+      composedTab: Schema.String
+    }),
     b: Schema.Record(Schema.String, Schema.Boolean),
     filters: Schema.Array(Schema.String),
     toasts: Schema.Array(Schema.Struct({ key: Schema.String, text: Schema.String, tone: Schema.String })),
@@ -214,11 +225,14 @@ export const Kit = Html.component({
   init: () => ({
     s: {
       seg: "30",
+      seg2: "all",
       tab: "overview",
       select: "mid",
       search: "",
       name: "SilentFox",
       q2: "",
+      lp: "500",
+      reason: "",
       tableMode: "data",
       composedTab: "players"
     },
@@ -440,7 +454,7 @@ export const Kit = Html.component({
                 Segmented(h, {
                   label: t("kit.field.rank"),
                   size: "sm",
-                  value: s.seg2 ?? "all",
+                  value: s.seg2,
                   options: [
                     { value: "all", label: t("kit.rank.all") },
                     { value: "elite", label: t("kit.rank.elite") },
@@ -488,13 +502,13 @@ export const Kit = Html.component({
               EditableChip(h, {
                 key: "c3",
                 name: t("kit.chip.lp"),
-                value: (s.lp ?? "500") === "" ? "–" : t("kit.chip.lpValue", { lp: s.lp ?? "500" }),
+                value: s.lp === "" ? "–" : t("kit.chip.lpValue", { lp: s.lp }),
                 onRemove: M.Ignored(),
                 edit: [
                   Stepper(h, {
                     label: t("kit.chip.lpMin"),
                     showLabel: true,
-                    value: s.lp ?? "500",
+                    value: s.lp,
                     step: 100,
                     start: 500,
                     min: 0,
@@ -1184,7 +1198,7 @@ export const Kit = Html.component({
           Input(h, {
             label: t("kit.dialog.reason"),
             placeholder: t("kit.dialog.reasonPlaceholder"),
-            value: s.reason ?? "",
+            value: s.reason,
             onInput: (value) => M.Typed({ key: "reason", value })
           })
         ],

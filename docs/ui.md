@@ -239,8 +239,9 @@ parameters are typed from the text).
   primitives: they are table cells rendered by the hundred, where HTML is lighter.
 - Placement ratios inside charts (approximate text width, line height, share of the width reserved for labels) are
   layout calculation constants, not style.
-- `DataTable`, `CommandPalette`, `Select` and `Tooltip` keep internal state and `Schema.Any` or schema-typed props: the
-  constraint comes from Effect UI.
+- Props and model schemas in the screens carry their real types (`data/schema.ts` for API shapes, `typed<A>()` in
+  `data/typed.ts` for app-side values): Effect UI never decodes them, so `type Props = typeof Props.Type` needs no cast.
+  Only generic page-value props (`DataTable`, chart hovers) still use `Schema.Any`.
 - The tints of the mini rank crests (`rankCrests.ts`) are the official artwork's, so they are coloured despite the
   black and white theme.
 - Two module-level caches read while drawing: the tokens (`chart/token.ts`, forgotten on resize) and the pointer's last

@@ -65,9 +65,6 @@ export const pctTone = (value: number): PctTone => {
   return v >= 80 ? 4 : v >= 60 ? 3 : v >= 40 ? 2 : v >= 20 ? 1 : 0
 }
 
-/** A percentile's CSS color. */
-export const pctColor = (value: number) => `var(--pct-${pctTone(value)})`
-
 /** The tone class of a percentile; a metric with no good side (`neutral`) has its own, uncolored. */
 export const toneClass = (value: number, neutral?: boolean) => `tone-${neutral === true ? "none" : pctTone(value)}`
 

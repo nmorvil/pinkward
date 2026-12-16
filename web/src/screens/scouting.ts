@@ -5,18 +5,19 @@
 import { Command, Component, Router, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema, Stream } from "effect"
-import type {
-  ApiCategory,
-  ApiMetric,
+import {
+  type ApiCategory,
+  type ApiMetric,
   ApiPlayer,
   ApiRatingInfo,
   Catalog,
-  ChampionNames,
-  PlayersQuery
+  type ChampionNames,
+  type PlayersQuery
 } from "../data/api.ts"
 import { championDisplayName, PERIODS, players, swr, viaApi } from "../data/api.ts"
 import { API_ROLE, type ScoutRow, scoutRow, shortOf } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
+import { typed } from "../data/typed.ts"
 import { idsOf, type Watchlist } from "../data/watch.ts"
 import { num, t } from "../i18n/index.ts"
 import {
@@ -61,7 +62,7 @@ import {
 const Msg = UiSchema.TaggedEnum({
   /** The address changed (a link, the browser's back): it may name another table. */
   Addressed: {},
-  LoadedList: { key: Schema.String, players: Schema.Any, total: Schema.Number, offset: Schema.Number },
+  LoadedList: { key: Schema.String, players: Schema.Array(ApiPlayer), total: Schema.Number, offset: Schema.Number },
   FailedList: { error: ApiError },
   Retried: {},
   Typed: { value: Schema.String },
@@ -560,7 +561,7 @@ const loaded =
 
 /** A page after the first ones (the first is the subscription's). */
 class LoadPage extends Command.Service<LoadPage>()("pinkward/scouting/LoadPage", {
-  args: { key: Schema.String, query: Schema.Any, offset: Schema.Number },
+  args: { key: Schema.String, query: typed<ListQuery>(), offset: Schema.Number },
   success: Msg,
   stream: true,
   mode: "switch"
@@ -581,30 +582,22 @@ const Events = UiSchema.TaggedEnum({
 
 const Props = Schema.Struct({
   /** The search of the last scouting address (`routes.ts`). */
-  search: Schema.Any,
+  search: typed<Search>(),
   period: Schema.String,
   /** On screen: it loads and writes the address only then (else it is parked, see `App.ts`). */
   active: Schema.Boolean,
-  catalog: Schema.Any,
+  catalog: Schema.NullOr(Catalog),
   /** Null until the API answers: the default sort waits for it. */
-  ratings: Schema.Any,
-  championNames: Schema.Any,
-  watch: Schema.Any
+  ratings: Schema.NullOr(Schema.Array(ApiRatingInfo)),
+  championNames: typed<ChampionNames>(),
+  watch: typed<Watchlist>()
 })
-type Props = {
-  readonly search: Search
-  readonly period: string
-  readonly active: boolean
-  readonly catalog: Catalog | null
-  readonly ratings: ReadonlyArray<ApiRatingInfo> | null
-  readonly championNames: ChampionNames
-  readonly watch: Watchlist
-}
+type Props = typeof Props.Type
 
 const Model = Schema.Struct({
-  table: Schema.Any,
+  table: typed<Table>(),
   /** The pages loaded so far, the players matching in all, and the query they answer (`listKey`). */
-  list: Schema.Any,
+  list: Schema.NullOr(Schema.Array(ApiPlayer)),
   total: Schema.Number,
   listKey: Schema.String,
   loadingMore: Schema.Boolean,
@@ -612,15 +605,7 @@ const Model = Schema.Struct({
   /** Counts the retries: a retry starts the first page's load again. */
   attempt: Schema.Number
 })
-type Model = {
-  readonly table: Table
-  readonly list: ReadonlyArray<ApiPlayer> | null
-  readonly total: number
-  readonly listKey: string
-  readonly loadingMore: boolean
-  readonly error: ApiError | null
-  readonly attempt: number
-}
+type Model = typeof Model.Type
 
 const queryOf = (table: Table, p: Props) => listQuery(table, ratingOf(table, p.ratings ?? []), p.period, p.watch)
 
@@ -657,7 +642,7 @@ const ScoutingBase = Html.component({
   restore: false
 }).make({
   init: ($) => {
-    const p = $.props as Props
+    const p = $.props
     return {
       table: namesTable(p.search) ? tableOf(p.search) : FRESH_TABLE,
       list: null,
@@ -669,8 +654,8 @@ const ScoutingBase = Html.component({
     }
   },
   update: ($, msg) => {
-    const p = $.props as Props
-    const m = $.model as Model
+    const p = $.props
+    const m = $.model
     /** A new table: its address written, its rows asked by the subscription. */
     const show = (table: Table) => {
       const next = { ...m, table, loadingMore: false }
@@ -763,8 +748,8 @@ const ScoutingBase = Html.component({
     }
   },
   subscriptions: ({ model, props }) => {
-    const p = props as Props
-    const m = model as Model
+    const p = props
+    const m = model
     const q = queryOf(m.table, p)
     const key = listKey(q)
     // The first page follows the filters on screen. Its default sort needs the ratings, unless the address named one.
@@ -783,8 +768,8 @@ const ScoutingBase = Html.component({
     ]
   },
   view: (h, model) => {
-    const p = h.props as Props
-    const m = model as Model
+    const p = h.props
+    const m = model
     if (m.error !== null) {
       return h.div.class("app-page error").children(
         ErrorState(h, { message: errorText(m.error), onRetry: Msg.Retried() })

@@ -4,8 +4,13 @@
 // `docs/GUIDE.md`, "Change the screens", and `examples/metricsPage.ts`.
 // The scouting table, the player sheet, the comparison and the watchlist are wired in `App.ts`.
 import { Component } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
 import { loadMessageAreas, t } from "../i18n/index.ts"
 import type { IconName } from "../ui/index.ts"
+
+/** A page is a self-contained HTML component without props or events. */
+// oxlint-disable-next-line typescript/no-explicit-any -- pages differ by model and message
+type PageComponent = Component.Component<string, {}, any, any, never, never, Html.Elements>
 
 export interface Page {
   /** The page is at `#/<path>`. */
@@ -16,8 +21,8 @@ export interface Page {
   readonly section: "main" | "library"
   /** Drawn without the sidebar and the top bar (the showcase). */
   readonly bare?: boolean
-  /** Loads the page's component (a component without props), on first visit. */
-  readonly load: () => Promise<Component.Any>
+  /** Loads the page's component, on first visit. */
+  readonly load: () => Promise<PageComponent>
 }
 
 /** The component library's showcase: development only (`npm run dev`), left out of the production build. */
@@ -43,7 +48,7 @@ const lazies = new Map<string, Component.Lazy<{}, never>>()
 export const pageComponent = (page: Page) => {
   let lazy = lazies.get(page.path)
   if (lazy === undefined) {
-    lazies.set(page.path, lazy = Component.lazy(page.path, page.load) as unknown as Component.Lazy<{}, never>)
+    lazies.set(page.path, lazy = Component.lazy(page.path, page.load))
   }
   return lazy
 }

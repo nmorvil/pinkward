@@ -3,10 +3,18 @@
 import { Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
-import type { ApiCategory, ApiMetric, ApiPlayerDetail, ApiRatingInfo, Catalog, ChampionNames } from "../data/api.ts"
+import {
+  type ApiCategory,
+  type ApiMetric,
+  ApiPlayerDetail,
+  ApiRatingInfo,
+  Catalog,
+  type ChampionNames
+} from "../data/api.ts"
 import { player, swr } from "../data/api.ts"
 import { categorySeries, defaultRating, entriesOf, type Entry, ratingOn } from "../data/derive.ts"
 import { ApiError, errorText } from "../data/errors.ts"
+import { typed } from "../data/typed.ts"
 import { num, t } from "../i18n/index.ts"
 import {
   BIG_GAP,
@@ -30,7 +38,7 @@ import { profileOf, roleOf } from "./player.ts"
 import { RatingTiles } from "./rating.ts"
 
 const Msg = UiSchema.TaggedEnum({
-  Loaded: { key: Schema.String, detail: Schema.Any },
+  Loaded: { key: Schema.String, detail: ApiPlayerDetail },
   Failed: { error: ApiError },
   Retried: {},
   ChangedSide: { side: Schema.Literals(["a", "b"]) },
@@ -130,7 +138,7 @@ const CompareScreen = (h: Html.H<Msg>, o: {
       side(h, pa, "a", { ratings: o.ratings, catalog: o.catalog, championNames: o.championNames }),
       side(h, pb, "b", { ratings: o.ratings, catalog: o.catalog, championNames: o.championNames })
     ),
-    ratingGap === undefined ? false : Text(h, { tone: "muted" }).children(ratingGap),
+    ...(ratingGap === undefined ? [] : [Text(h, { tone: "muted" }).children(ratingGap)]),
     Section(h, {
       id: "radar",
       title: t("compare.profile"),
@@ -177,19 +185,11 @@ const Props = Schema.Struct({
   period: Schema.String,
   /** On screen: it loads only then. */
   active: Schema.Boolean,
-  catalog: Schema.Any,
-  ratings: Schema.Any,
-  championNames: Schema.Any
+  catalog: Schema.NullOr(Catalog),
+  ratings: Schema.Array(ApiRatingInfo),
+  championNames: typed<ChampionNames>()
 })
-type Props = {
-  readonly a: string
-  readonly b: string
-  readonly period: string
-  readonly active: boolean
-  readonly catalog: Catalog | null
-  readonly ratings: ReadonlyArray<ApiRatingInfo>
-  readonly championNames: ChampionNames
-}
+type Props = typeof Props.Type
 
 /** Each side is the player's sheet in the main role, all champions. */
 const sheet = (puuid: string, period: string) => player(puuid, { period, role: "", champion: "" })
@@ -198,13 +198,13 @@ const keyOf = (puuid: string, period: string) => `${puuid}|${period}`
 const Model = Schema.Struct({
   showAll: Schema.Boolean,
   /** The sheets loaded, by `keyOf`: a side keeps its last one while the next loads. */
-  details: Schema.Record(Schema.String, Schema.Any),
+  details: Schema.Record(Schema.String, ApiPlayerDetail),
   error: Schema.NullOr(ApiError),
   attempt: Schema.Number
 })
 
-const sideOf = (details: Readonly<Record<string, unknown>>, puuid: string, period: string) =>
-  (details[keyOf(puuid, period)] as ApiPlayerDetail | undefined) ?? sheet(puuid, period).peek()
+const sideOf = (details: Readonly<Record<string, ApiPlayerDetail>>, puuid: string, period: string) =>
+  details[keyOf(puuid, period)] ?? sheet(puuid, period).peek()
 
 const compareView = (
   h: Html.H<Msg>,
@@ -224,7 +224,7 @@ const compareView = (
       ratings,
       showAll,
       championNames
-    }) as never
+    })
   )
 
 export const ComparePage = Html.component({
@@ -244,8 +244,8 @@ export const ComparePage = Html.component({
           ? m
           : $.set({ ...m, details: { ...m.details, [msg.key]: msg.detail }, error: null }).emit(
             Events.Named({
-              puuid: (msg.detail as ApiPlayerDetail).puuid,
-              riotId: (msg.detail as ApiPlayerDetail).riot_id
+              puuid: msg.detail.puuid,
+              riotId: msg.detail.riot_id
             })
           )
       case "Failed":
@@ -259,7 +259,7 @@ export const ComparePage = Html.component({
     }
   },
   subscriptions: ({ model, props }) => {
-    const p = props as Props
+    const p = props
     if (!p.active) return []
     const side = (lane: "a" | "b", puuid: string) => {
       const key = keyOf(puuid, p.period)
@@ -272,7 +272,7 @@ export const ComparePage = Html.component({
     return [side("a", p.a), side("b", p.b)]
   },
   view: (h, m) => {
-    const p = h.props as Props
+    const p = h.props
     if (m.error !== null) {
       return h.div.class("app-page error").children(
         ErrorState(h, { message: errorText(m.error), onRetry: Msg.Retried() })

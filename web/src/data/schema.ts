@@ -63,6 +63,10 @@ export type ApiMetric = typeof ApiMetric.Type
 export const ApiCategory = Schema.Struct({ id: Str, label: Str, i18n: opt(Translations) })
 export type ApiCategory = typeof ApiCategory.Type
 
+/** The metric catalog and its categories (in display order), in the interface language. */
+export const Catalog = Schema.Struct({ metrics: Schema.Array(ApiMetric), categories: Schema.Array(ApiCategory) })
+export type Catalog = typeof Catalog.Type
+
 /** A metric of a player, in one role. The label, unit and category are in the catalog. */
 export const ApiMetricStat = Schema.Struct({
   metric: Str,
@@ -196,3 +200,11 @@ export const ApiRankPoint = Schema.Struct({
   losses: Num
 })
 export type ApiRankPoint = typeof ApiRankPoint.Type
+
+/** What goes with a player whatever the role and the champion: the pool, the duos, the LP curve. */
+export const PlayerContext = Schema.Struct({
+  champions: Schema.Array(ApiChampion),
+  duos: Schema.Array(ApiDuo),
+  rankHistory: Schema.Array(ApiRankPoint)
+})
+export type PlayerContext = typeof PlayerContext.Type
