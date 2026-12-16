@@ -116,15 +116,16 @@ fn flush(cfg: &Config, db: &Db, batch: &mut Batch, matches: &mut Vec<String>) ->
     let day = now.format("%Y-%m-%d").to_string();
     let files = batch.write(&cfg.riot_dir(), &day, &name)?;
     db.with(|c| {
-        c.execute_batch("BEGIN;")?;
-        let mut st =
-            c.prepare("INSERT OR IGNORE INTO _state_matches VALUES (?, CAST(? AS TIMESTAMP), ?)")?;
-        let ts = now_ts();
-        for m in matches.iter() {
-            st.execute(params![m, ts, name])?;
-        }
-        c.execute_batch("COMMIT;")?;
-        Ok(())
+        crate::db::transaction(c, || {
+            let mut st = c.prepare(
+                "INSERT OR IGNORE INTO _state_matches VALUES (?, CAST(? AS TIMESTAMP), ?)",
+            )?;
+            let ts = now_ts();
+            for m in matches.iter() {
+                st.execute(params![m, ts, name])?;
+            }
+            Ok(())
+        })
     })?;
     tracing::info!(
         "lot {name} written ({} matches, {} files)",
@@ -380,13 +381,13 @@ pub async fn run_once(cfg: &Config, db: &Db) -> Result<()> {
     res?;
     // Only after a complete pass: next time, list only the matches played since (minus a margin).
     db.with(|c| {
-        c.execute_batch("BEGIN;")?;
-        let mut st = c.prepare("INSERT OR REPLACE INTO _state_match_ids VALUES (?, ?)")?;
-        for (puuid, at) in &listed {
-            st.execute(params![puuid, at])?;
-        }
-        c.execute_batch("COMMIT;")?;
-        Ok(())
+        crate::db::transaction(c, || {
+            let mut st = c.prepare("INSERT OR REPLACE INTO _state_match_ids VALUES (?, ?)")?;
+            for (puuid, at) in &listed {
+                st.execute(params![puuid, at])?;
+            }
+            Ok(())
+        })
     })?;
     health::collected(new_total as u64);
     tracing::info!(
@@ -409,7 +410,7 @@ impl std::fmt::Display for Target {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Target::RiotId(id) => f.write_str(id),
-            Target::Puuid(p) => write!(f, "{}…", &p[..p.len().min(12)]),
+            Target::Puuid(p) => write!(f, "{}…", p.chars().take(12).collect::<String>()),
         }
     }
 }

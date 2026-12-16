@@ -1,26 +1,10 @@
 use crate::config::Config;
 use anyhow::{Context, Result};
 use duckdb::Connection;
-use std::{
-    collections::HashMap,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc, Condvar, Mutex, OnceLock,
-    },
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Condvar, Mutex,
 };
-
-/// How many times each database's writer connection has been used, by connection: what readers cached about the
-/// schema or the data is stale once it moves.
-fn writes(conn: &Arc<Mutex<Connection>>) -> Arc<AtomicU64> {
-    static COUNTERS: OnceLock<Mutex<HashMap<usize, Arc<AtomicU64>>>> = OnceLock::new();
-    COUNTERS
-        .get_or_init(Default::default)
-        .lock()
-        .expect("counters poisoned")
-        .entry(Arc::as_ptr(conn) as usize)
-        .or_default()
-        .clone()
-}
 
 thread_local! {
     /// A transaction is open on the writer connection, by this thread (the writer is used by one thread at a time,
@@ -28,24 +12,39 @@ thread_local! {
     static OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+fn in_transaction<T>(
+    begin: impl FnOnce() -> Result<()>,
+    end: impl FnOnce(bool) -> Result<()>,
+    f: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    if OPEN.get() {
+        return f();
+    }
+    begin()?;
+    OPEN.set(true);
+    let res = f();
+    OPEN.set(false);
+    end(res.is_ok())?;
+    res
+}
+
 /// Runs `f` in a transaction: its own, or the one already open, that it then joins (a transform pass is one
 /// transaction, see `Db::transaction`). An error rolls back the transaction it opened; inside another one, it leaves
 /// the rollback to whoever opened it.
 pub fn transaction<T>(conn: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    if OPEN.get() {
-        return f();
-    }
-    conn.execute_batch("BEGIN")?;
-    OPEN.set(true);
-    let res = f();
-    OPEN.set(false);
-    conn.execute_batch(if res.is_ok() { "COMMIT" } else { "ROLLBACK" })?;
-    res
+    in_transaction(
+        || Ok(conn.execute_batch("BEGIN")?),
+        |ok| Ok(conn.execute_batch(if ok { "COMMIT" } else { "ROLLBACK" })?),
+        f,
+    )
 }
 
 /// Single DuckDB connection shared by collect, transform and serve (one writer per file).
 #[derive(Clone)]
-pub struct Db(pub Arc<Mutex<Connection>>);
+pub struct Db {
+    conn: Arc<Mutex<Connection>>,
+    writes: Arc<AtomicU64>,
+}
 
 impl Db {
     pub fn open(cfg: &Config) -> Result<Self> {
@@ -57,26 +56,29 @@ impl Db {
             )
         })?;
         crate::keys::install(&conn)?;
-        Ok(Db(Arc::new(Mutex::new(conn))))
+        Ok(Self::from_connection(conn))
+    }
+
+    pub fn from_connection(conn: Connection) -> Self {
+        Db {
+            conn: Arc::new(Mutex::new(conn)),
+            writes: Arc::new(AtomicU64::new(0)),
+        }
     }
 
     /// Runs `f`, which may call `with` many times, in one transaction of the writer connection.
     pub fn transaction<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        if OPEN.get() {
-            return f();
-        }
-        self.with(|c| Ok(c.execute_batch("BEGIN")?))?;
-        OPEN.set(true);
-        let res = f();
-        OPEN.set(false);
-        self.with(|c| Ok(c.execute_batch(if res.is_ok() { "COMMIT" } else { "ROLLBACK" })?))?;
-        res
+        in_transaction(
+            || self.with(|c| Ok(c.execute_batch("BEGIN")?)),
+            |ok| self.with(|c| Ok(c.execute_batch(if ok { "COMMIT" } else { "ROLLBACK" })?)),
+            f,
+        )
     }
 
     pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let conn = self.0.lock().expect("db mutex poisoned");
+        let conn = self.conn.lock().expect("db mutex poisoned");
         let out = f(&conn);
-        writes(&self.0).fetch_add(1, Ordering::Release);
+        self.writes.fetch_add(1, Ordering::Release);
         out
     }
 }
@@ -105,7 +107,7 @@ impl Readers {
         Ok(Arc::new(Readers {
             free: Mutex::new(conns),
             ready: Condvar::new(),
-            writes: writes(&db.0),
+            writes: db.writes.clone(),
         }))
     }
 

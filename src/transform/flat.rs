@@ -221,7 +221,6 @@ pub(super) fn riot_view(conn: &Connection, riot: &Path, d: &Def, files: &[&Strin
 }
 
 /// Exposes each flat table as a view `riot_*` over the given lots.
-#[allow(dead_code)]
 pub(crate) fn riot_views(conn: &Connection, riot: &Path, lots: &[String]) -> Result<()> {
     for d in DEFS {
         let files: Vec<&String> = table_lots(lots, d.name).collect();

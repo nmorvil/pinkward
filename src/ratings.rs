@@ -171,6 +171,15 @@ fn count(conn: &Connection, table: &str) -> Result<i64> {
     Ok(conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?)
 }
 
+fn tables_exist(conn: &Connection, tables: &[&str]) -> Result<bool> {
+    for t in tables {
+        if !crate::transform::table_exists(conn, t)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Builds `rating_catalog`, `rating_weights` and `player_rating`
 /// (`rating, player_id, role, champion, period_days, games, score, raw_score, coverage`; `champion` NULL
 /// = all champions) from the tables of `metrics::build`.
@@ -222,9 +231,7 @@ pub fn build_stage(
     let (built, known) = db.with(|conn| {
         metrics::state_table(conn)?;
         Ok((
-            tables
-                .iter()
-                .all(|t| crate::transform::table_exists(conn, t).unwrap_or(false)),
+            tables_exist(conn, &tables)?,
             metrics::state_read(conn).get("ratings").map(String::as_str) == Some(sig),
         ))
     })?;
@@ -289,14 +296,15 @@ fn build_tables(conn: &Connection, ratings: &[Rating], sig: Option<&str>) -> Res
         // The files as read, and the params the API needs: written again only when they changed (a table written is
         // also a table to checkpoint).
         let meta_known = sig.is_some_and(|s| state.get("ratings").map(String::as_str) == Some(s))
-            && [
-                "rating_catalog",
-                "rating_i18n",
-                "rating_weights",
-                "rating_settings",
-            ]
-            .iter()
-            .all(|t| crate::transform::table_exists(conn, t).unwrap_or(false));
+            && tables_exist(
+                conn,
+                &[
+                    "rating_catalog",
+                    "rating_i18n",
+                    "rating_weights",
+                    "rating_settings",
+                ],
+            )?;
         if !meta_known {
             conn.execute_batch(
                 "CREATE OR REPLACE TABLE rating_catalog(rating VARCHAR, label VARCHAR, description VARCHAR);
@@ -331,7 +339,9 @@ fn build_tables(conn: &Connection, ratings: &[Rating], sig: Option<&str>) -> Res
                 metrics::state_write(conn, "ratings", sig)?;
             }
         }
-        if count(conn, "metric_periods").unwrap_or(0) == 0 {
+        if !crate::transform::table_exists(conn, "metric_periods")?
+            || count(conn, "metric_periods")? == 0
+        {
             bail!("ratings need metric_periods: run the metrics first");
         }
 

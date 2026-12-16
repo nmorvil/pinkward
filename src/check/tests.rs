@@ -368,9 +368,7 @@ fn metrics_give_the_expected_values_on_the_fixtures() {
     cfg.storage.arrival = false;
     cfg.params
         .insert("percentile_min_games".to_string(), toml::Value::Integer(1));
-    let db = Db(std::sync::Arc::new(std::sync::Mutex::new(
-        Connection::open_in_memory().unwrap(),
-    )));
+    let db = Db::from_connection(Connection::open_in_memory().unwrap());
     transform::run_once(
         &cfg,
         &db,

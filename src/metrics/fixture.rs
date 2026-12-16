@@ -8,7 +8,7 @@ use crate::db::Db;
 pub fn memory_db() -> Db {
     let conn = Connection::open_in_memory().unwrap();
     crate::keys::install(&conn).unwrap();
-    Db(std::sync::Arc::new(std::sync::Mutex::new(conn)))
+    Db::from_connection(conn)
 }
 
 /// Match, days ago, puuid, champion, value.

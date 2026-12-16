@@ -186,7 +186,7 @@ async fn main() -> Result<()> {
         last_run_at(&db, "ranking"),
     );
     match cli.cmd {
-        Cmd::Check { .. } => unreachable!("handled before the database is opened"),
+        Cmd::Check { dir } => check::run(&dir, &cli.config),
         Cmd::Collect { watch: false } => collect::run_once(&cfg, &db).await,
         Cmd::Collect { watch: true } => loop {
             let key = riot::read_key();
@@ -247,30 +247,30 @@ async fn main() -> Result<()> {
             if let Some(n) = threads {
                 conn.execute_batch(&format!("SET threads = {n}"))?;
             }
-            for _ in 1..repeat {
+            let rounds = repeat.max(1);
+            for round in 0..rounds {
+                let last = round + 1 == rounds;
                 let t = std::time::Instant::now();
                 let mut stmt = conn.prepare(&sql)?;
                 let mut rows = stmt.query([])?;
-                while rows.next()?.is_some() {}
-                eprintln!("{:.1?}", t.elapsed());
-            }
-            let t = std::time::Instant::now();
-            let mut stmt = conn.prepare(&sql)?;
-            let mut rows = stmt.query([])?;
-            while let Some(row) = rows.next()? {
-                let n = row.as_ref().column_count();
-                let cells = (0..n)
-                    .map(|i| match row.get_ref(i)? {
-                        duckdb::types::ValueRef::Text(t) => {
-                            Ok(String::from_utf8_lossy(t).into_owned())
-                        }
-                        v => Ok(format!("{v:?}")),
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                println!("{}", cells.join("\t"));
-            }
-            if repeat > 1 {
-                eprintln!("{:.1?}", t.elapsed());
+                while let Some(row) = rows.next()? {
+                    if !last {
+                        continue;
+                    }
+                    let n = row.as_ref().column_count();
+                    let cells = (0..n)
+                        .map(|i| match row.get_ref(i)? {
+                            duckdb::types::ValueRef::Text(t) => {
+                                Ok(String::from_utf8_lossy(t).into_owned())
+                            }
+                            v => Ok(format!("{v:?}")),
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                    println!("{}", cells.join("\t"));
+                }
+                if rounds > 1 {
+                    eprintln!("{:.1?}", t.elapsed());
+                }
             }
             Ok(())
         }),
