@@ -46,6 +46,9 @@ enum Cmd {
         /// Only count the games and the disk space
         #[arg(long)]
         dry_run: bool,
+        /// Remove the games started more than this many days ago instead (the leagues are not looked at)
+        #[arg(long)]
+        older_than_days: Option<u64>,
     },
     /// Fetch the Data Dragon item list (only if its version is new)
     Items,
@@ -143,6 +146,13 @@ fn last_run_at(db: &db::Db, model: &str) -> Option<chrono::DateTime<chrono::Utc>
     .and_then(chrono::DateTime::from_timestamp_micros)
 }
 
+/// Before a pass: removes the games older than `storage.retention_days` once the oldest is a week past it.
+fn auto_retention(cfg: &config::Config, db: &db::Db) {
+    if let Err(e) = prune::retention(cfg, db) {
+        tracing::error!("retention failed: {e:#}");
+    }
+}
+
 /// After a pass: merge the lots the models have computed (`storage.compact_lots`).
 fn auto_compact(cfg: &config::Config, db: &db::Db) {
     if cfg.storage.compact_lots >= 2 {
@@ -214,7 +224,7 @@ async fn main() -> Result<()> {
     std::fs::create_dir_all(cfg.riot_dir())?;
     let db = db::Db::open(&cfg)?;
     health::init(
-        &cfg.storage.dir,
+        &cfg.riot_dir(),
         cfg.storage.min_free_gb,
         last_run_at(&db, "checkpoint"),
         last_run_at(&db, "ranking"),
@@ -224,6 +234,7 @@ async fn main() -> Result<()> {
         Cmd::Collect { watch: false } => collect::run_once(&cfg, &db).await,
         Cmd::Collect { watch: true } => loop {
             let key = riot::read_key();
+            auto_retention(&cfg, &db);
             collect_pass(&cfg, &db).await;
             auto_compact(&cfg, &db);
             wait_next_pass(&cfg, key).await;
@@ -247,7 +258,17 @@ async fn main() -> Result<()> {
             );
             Ok(())
         }
-        Cmd::Prune { dry_run } => prune::run(&cfg, &db, dry_run),
+        Cmd::Prune {
+            dry_run,
+            older_than_days,
+        } => prune::run(
+            &cfg,
+            &db,
+            dry_run,
+            older_than_days
+                .map(prune::Criterion::OlderThanDays)
+                .unwrap_or(prune::Criterion::Leagues),
+        ),
         Cmd::Forget { player } => {
             forget::run(&cfg, &db, &player)?;
             transform::run_once(
@@ -313,6 +334,7 @@ async fn main() -> Result<()> {
             let api = (!no_serve).then(|| tokio::spawn(serve::run(cfg.clone(), db.clone())));
             loop {
                 let key = riot::read_key();
+                auto_retention(&cfg, &db);
                 collect_pass(&cfg, &db).await;
                 transform_pass(&cfg, &db).await;
                 auto_compact(&cfg, &db);

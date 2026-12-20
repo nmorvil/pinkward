@@ -1,5 +1,6 @@
 //! `pinkward prune`: removes from the flat tables the games where no player belongs to one of the configured
-//! `leagues` (in `riot_league`, ranked solo, at any date), and keeps the models and the state consistent.
+//! `leagues` (in `riot_league`, ranked solo, at any date), or the games older than a number of days (retention), and
+//! keeps the models and the state consistent.
 
 use crate::{
     collect::{state_tables, QUEUE_TYPE},
@@ -16,6 +17,19 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
+
+/// Which games go.
+#[derive(Clone, Copy, Debug)]
+pub enum Criterion {
+    /// No participant of one of `[collect] leagues`.
+    Leagues,
+    /// Started more than this many days ago.
+    OlderThanDays(u64),
+}
+
+/// The automatic retention waits until the oldest game is this many days past `retention_days`: every prune is
+/// followed by a full rebuild of the models, so it should not happen at every pass.
+pub const RETENTION_SLACK_DAYS: u64 = 7;
 
 /// The tiers whose players make a game worth keeping: `[collect] leagues`.
 fn kept_tiers(cfg: &Config) -> Vec<String> {
@@ -75,6 +89,57 @@ fn select(conn: &Connection, tiers: &[String]) -> Result<()> {
         lit(QUEUE_TYPE)
     ))?;
     Ok(())
+}
+
+/// `_prune(match_id)`: the games started before `days` ago, plus those of an earlier prune still on disk.
+fn select_older(conn: &Connection, days: u64) -> Result<()> {
+    let cutoff = days_ago_ms(days);
+    conn.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE _prune AS
+             SELECT DISTINCT match_id FROM riot_matches WHERE gameStartTimestamp < {cutoff}
+             UNION SELECT match_id FROM _state_pruned;"
+    ))?;
+    Ok(())
+}
+
+/// Epoch ms `days` days ago (computed here: the bundled DuckDB has no time zone arithmetic on `now()`).
+fn days_ago_ms(days: u64) -> i64 {
+    chrono::Utc::now().timestamp_millis() - days as i64 * 86_400_000
+}
+
+/// The start of the oldest game on disk (epoch ms), read from the `riot_matches` lots alone.
+fn oldest_game(conn: &Connection, riot: &Path) -> Result<Option<i64>> {
+    let dir = riot.join("riot_matches");
+    if !dir.exists() {
+        return Ok(None);
+    }
+    let glob = dir.join("**").join("*.parquet");
+    Ok(conn.query_row(
+        &format!(
+            "SELECT min(gameStartTimestamp) FROM read_parquet({}, union_by_name = true, hive_partitioning = false)",
+            path(&glob)
+        ),
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+/// `[storage] retention_days` in `run` and `collect --watch`: prunes the games older than it once the oldest is
+/// `RETENTION_SLACK_DAYS` past it.
+pub fn retention(cfg: &Config, db: &Db) -> Result<()> {
+    let days = cfg.storage.retention_days;
+    if days == 0 {
+        return Ok(());
+    }
+    let riot = cfg.riot_dir();
+    let oldest = db.write(|conn| oldest_game(conn, &riot))?;
+    let Some(oldest) = oldest else { return Ok(()) };
+    let due = days_ago_ms(days + RETENTION_SLACK_DAYS);
+    if oldest >= due {
+        return Ok(());
+    }
+    tracing::info!(retention_days = days, "games past the retention: pruning");
+    run(cfg, db, false, Criterion::OlderThanDays(days))
 }
 
 /// One file holding games to remove.
@@ -223,7 +288,7 @@ fn gb(bytes: u64) -> String {
 
 /// Stop the collection first: the database is locked by the process that uses it, so `Db::open` refuses to run
 /// next to a collector on the same directory.
-pub fn run(cfg: &Config, db: &Db, dry_run: bool) -> Result<()> {
+pub fn run(cfg: &Config, db: &Db, dry_run: bool, criterion: Criterion) -> Result<()> {
     let started = Instant::now();
     let riot = cfg.riot_dir();
     let tiers = kept_tiers(cfg);
@@ -237,21 +302,30 @@ pub fn run(cfg: &Config, db: &Db, dry_run: bool) -> Result<()> {
         ))?;
         let lots = list_lots(&riot);
         riot_views(conn, &riot, &lots)?;
-        guard(conn, &tiers)?;
-        select(conn, &tiers)?;
+        let what = match criterion {
+            Criterion::Leagues => {
+                guard(conn, &tiers)?;
+                select(conn, &tiers)?;
+                let kept_players: i64 = conn.query_row("SELECT count(*) FROM _kept", [], |r| r.get(0))?;
+                println!(
+                    "kept leagues: {} ({kept_players} players in riot_league)",
+                    tiers.join(", ")
+                );
+                "without a player of these leagues".to_string()
+            }
+            Criterion::OlderThanDays(days) => {
+                select_older(conn, days)?;
+                format!("started more than {days} days ago")
+            }
+        };
         let total: i64 = conn.query_row("SELECT count(DISTINCT match_id) FROM riot_matches", [], |r| r.get(0))?;
-        let kept_players: i64 = conn.query_row("SELECT count(*) FROM _kept", [], |r| r.get(0))?;
         let gone: i64 = conn.query_row(
             "SELECT count(*) FROM _prune WHERE match_id IN (SELECT match_id FROM riot_matches)",
             [],
             |r| r.get(0),
         )?;
         println!(
-            "kept leagues: {} ({kept_players} players in riot_league)",
-            tiers.join(", ")
-        );
-        println!(
-            "games: {total}, without a player of these leagues: {gone} ({:.1} %)",
+            "games: {total}, {what}: {gone} ({:.1} %)",
             100.0 * gone as f64 / total.max(1) as f64
         );
         let touched = plan(conn, &riot, &lots)?;
@@ -438,10 +512,10 @@ mod tests {
         .unwrap();
         let before = files(&dir);
 
-        run(&cfg, &db, true).unwrap();
+        run(&cfg, &db, true, Criterion::Leagues).unwrap();
         assert_eq!(files(&dir), before, "a dry run changes nothing");
 
-        run(&cfg, &db, false).unwrap();
+        run(&cfg, &db, false, Criterion::Leagues).unwrap();
         for d in DEFS.iter().filter(|d| d.seed.starts_with("match_id ")) {
             assert_eq!(
                 flat_ids(&db, &dir, d.name),
@@ -497,7 +571,7 @@ mod tests {
 
         // A second run finds nothing more and changes nothing, models included.
         let files_once = files(&dir);
-        run(&cfg, &db, false).unwrap();
+        run(&cfg, &db, false, Criterion::Leagues).unwrap();
         assert_eq!(files(&dir), files_once);
         let gen: i64 = db
             .read(|c| {
@@ -521,19 +595,72 @@ mod tests {
         let (dir, cfg, db) = setup("guard");
         let before = files(&dir);
         // Never listed: the Diamond rows seen so far may come from a few players only.
-        let e = run(&cfg, &db, false).unwrap_err().to_string();
+        let e = run(&cfg, &db, false, Criterion::Leagues)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("pinkward leagues"), "{e}");
         // Listed, but no row of that tier on disk.
         let cfg_gm = super::tests::cfg(&dir, &["GRANDMASTER", "DIAMOND"]);
         mark_listed(&db, &["GRANDMASTER", "DIAMOND", "MASTER"]);
-        let e = run(&cfg_gm, &db, false).unwrap_err().to_string();
-        assert!(e.contains("no GRANDMASTER row"), "{e}");
-        // No league configured: nothing says what to keep.
-        let e = run(&super::tests::cfg(&dir, &[]), &db, false)
+        let e = run(&cfg_gm, &db, false, Criterion::Leagues)
             .unwrap_err()
             .to_string();
+        assert!(e.contains("no GRANDMASTER row"), "{e}");
+        // No league configured: nothing says what to keep.
+        let e = run(
+            &super::tests::cfg(&dir, &[]),
+            &db,
+            false,
+            Criterion::Leagues,
+        )
+        .unwrap_err()
+        .to_string();
         assert!(e.contains("leagues is empty"), "{e}");
         assert_eq!(files(&dir), before, "nothing was touched");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Games started `days_ago` days ago, one per id, in a lot of their own.
+    fn dated_lot(dir: &Path, name: &str, games: &[(&str, i64)]) {
+        let mut b = Batch::default();
+        let now = chrono::Utc::now().timestamp_millis();
+        for (id, days_ago) in games {
+            let m = json!({"info": {"gameStartTimestamp": now - days_ago * 86_400_000, "gameDuration": 1800,
+                "participants": [{"puuid": "a", "participantId": 1, "teamId": 100}],
+                "teams": [{"teamId": 100, "win": true}]}});
+            b.add_value("match", id, 1_796_000_000_000_000, &m).unwrap();
+        }
+        b.write(&dir.join("riot"), "2026-12-15", name).unwrap();
+    }
+
+    #[test]
+    fn retention_removes_the_old_games_once_a_week_past_it() {
+        let dir =
+            std::env::temp_dir().join(format!("pinkward-prune-retention-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = cfg(&dir, &[]);
+        let db = Db::open(&cfg).unwrap();
+        state_tables(&db).unwrap();
+        dated_lot(
+            &dir,
+            "lot-20261215T100000000.parquet",
+            &[("EUW1_1", 33), ("EUW1_2", 1)],
+        );
+
+        // Off by default, and with the oldest game only 3 days past 30, not due yet: nothing moves.
+        retention(&cfg, &db).unwrap();
+        cfg.storage.retention_days = 30;
+        retention(&cfg, &db).unwrap();
+        assert_eq!(flat_ids(&db, &dir, "riot_matches"), ["EUW1_1", "EUW1_2"]);
+
+        dated_lot(&dir, "lot-20261215T110000000.parquet", &[("EUW1_3", 40)]);
+        retention(&cfg, &db).unwrap();
+        assert_eq!(flat_ids(&db, &dir, "riot_matches"), ["EUW1_2"]);
+        assert!(
+            files(&dir).iter().all(|f| !f.contains("T110000000")),
+            "a lot left empty is deleted"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

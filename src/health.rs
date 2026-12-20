@@ -70,7 +70,7 @@ fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
     f(&mut state().lock().expect("health poisoned"))
 }
 
-/// Called once by `main`: the data directory whose disk is watched, and the last pass and ranking recorded in the
+/// Called once by `main`: the directory of the raw lots, whose disk is watched (it may be mounted apart), and the last pass and ranking recorded in the
 /// database.
 pub fn init(
     dir: &Path,

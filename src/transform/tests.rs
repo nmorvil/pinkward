@@ -46,6 +46,7 @@ fn test_cfg(dir: &Path) -> config::Config {
             arrival: false,
             compact_lots: 50,
             min_free_gb: 0.0,
+            retention_days: 0,
         },
         serve: config::Serve {
             addr: "127.0.0.1:0".into(),
@@ -235,6 +236,7 @@ fn full_pipeline_on_fixtures() {
             arrival: false,
             compact_lots: 50,
             min_free_gb: 0.0,
+            retention_days: 0,
         },
         serve: config::Serve {
             addr: "127.0.0.1:0".into(),

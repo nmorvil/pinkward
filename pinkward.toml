@@ -30,6 +30,7 @@ players = []
 [storage]
 dir = "data"
 memory_limit = "4GB"   # beyond it, DuckDB spills to disk (data/tmp) instead of failing
+retention_days = 0     # games started more than this many days ago are pruned (about once a week); 0 keeps all
 min_free_gb = 10       # the collection pauses below this much free disk (nothing is deleted); 0 turns it off
 # Incremental tables carry `_arrival` (the timestamp of the lot a row came in) and are written in that order, so the
 # models upstream of a new lot are read by range instead of by key (true by default).

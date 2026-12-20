@@ -67,6 +67,11 @@ pub struct Storage {
     /// the transforms and the API go on. 0 turns it off.
     #[serde(default = "default_min_free_gb")]
     pub min_free_gb: f64,
+    /// Games started more than this many days ago are removed from the flat tables (`pinkward prune
+    /// --older-than-days`). `run` and `collect --watch` do it once the oldest game is `RETENTION_SLACK_DAYS` past it,
+    /// so the full rebuild that follows a prune happens about once a week. 0 keeps every game.
+    #[serde(default)]
+    pub retention_days: u64,
 }
 
 fn default_min_free_gb() -> f64 {
